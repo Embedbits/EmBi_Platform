@@ -1,0 +1,164 @@
+# ==============================================================================
+# Author: Mr.Nobody
+# file:  ClangTidy.yaml
+# brief: Coding rules checked by clang-tidy in the Debug (warnings) and Release
+#        (errors) build (CodingStyle.cmake).
+#
+# Standard checks of clang-tidy and the checks of the house rules (custom-*,
+# clang-query matchers, clang-tidy option --experimental-custom-checks).
+# Headers of third-party code are system headers (CodingStyle.cmake), their
+# diagnostics are not shown.
+#
+# Checks not used, they report correct code of the modules:
+# - bugprone-branch-clone: branches with the same body and a comment with their own reason
+# - readability-non-const-parameter: output pointers of functions not available on the MCU (interface of the family)
+# - bugprone-multi-level-implicit-pointer-conversion in C: comparisons of a pointer to a pointer with XXX_NULL_PTR
+# ==============================================================================
+Checks: >-
+  -*,
+  bugprone-*,
+  -bugprone-branch-clone,
+  -bugprone-easily-swappable-parameters,
+  cppcoreguidelines-avoid-goto,
+  misc-misplaced-const,
+  misc-no-recursion,
+  misc-redundant-expression,
+  readability-braces-around-statements,
+  readability-duplicate-include,
+  readability-identifier-length,
+  readability-identifier-naming,
+  readability-implicit-bool-conversion,
+  readability-inconsistent-declaration-parameter-name,
+  readability-isolate-declaration,
+  readability-magic-numbers,
+  readability-misleading-indentation,
+  readability-redundant-declaration,
+  custom-*
+HeaderFilterRegex: '.*'
+CheckOptions:
+  # Coding_Style.md: variables and parameters lowerCamelCase (at least 3 characters), structure members
+  # UpperCamelCase (C++: private and protected class members lowerCamelCase), macros and enumerators UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  # Positions and masks of register fields are named like in CMSIS (OCTOSPI_CR_FMODE_Pos)
+  readability-identifier-naming.MacroDefinitionIgnoredRegexp: '[A-Z][A-Z0-9_]*_(Pos|Msk)'
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.LocalVariableCase: camelBack
+  readability-identifier-naming.LocalConstantCase: camelBack
+  readability-identifier-naming.StaticVariableCase: camelBack
+  readability-identifier-naming.ParameterCase: camelBack
+  readability-identifier-naming.MemberCase: CamelCase
+  readability-identifier-naming.PrivateMemberCase: camelBack
+  readability-identifier-naming.ProtectedMemberCase: camelBack
+  # Symbols of the linker script (Bsp/Linker) and of the C library, their names are given. A new symbol of the linker
+  # script used in the code is added to the three lists
+  readability-identifier-naming.LocalVariableIgnoredRegexp: '_(estack|etext|end|sidata|sdata|edata|sbss|ebss)|_(ram|ram4|ram_d2|flash)_(start|length|end)|_user_data_flash_(start|end)|_irqVectorTable_RAM_(Start|End)|_Min_(Stack|Heap)_Size|__bss_(start|end)__|__(exidx|preinit_array|init_array|fini_array)_(start|end)'
+  readability-identifier-naming.LocalConstantIgnoredRegexp: '_(estack|etext|end|sidata|sdata|edata|sbss|ebss)|_(ram|ram4|ram_d2|flash)_(start|length|end)|_user_data_flash_(start|end)|_irqVectorTable_RAM_(Start|End)|_Min_(Stack|Heap)_Size|__bss_(start|end)__|__(exidx|preinit_array|init_array|fini_array)_(start|end)'
+  bugprone-reserved-identifier.AllowedIdentifiers: '_(estack|etext|end|sidata|sdata|edata|sbss|ebss);_(ram|ram4|ram_d2|flash)_(start|length|end);_user_data_flash_(start|end);_irqVectorTable_RAM_(Start|End);_Min_(Stack|Heap)_Size;__bss_(start|end)__;__(exidx|preinit_array|init_array|fini_array)_(start|end);__dso_handle;_init;_fini;_close;_lseek;_read;_write'
+  readability-identifier-length.MinimumVariableNameLength: 3
+  readability-identifier-length.MinimumLoopCounterNameLength: 3
+  readability-identifier-length.MinimumParameterNameLength: 3
+  readability-identifier-length.IgnoredLoopCounterNames: '^$'
+  readability-identifier-length.IgnoredParameterNames: '^$'
+  bugprone-multi-level-implicit-pointer-conversion.EnableInC: false
+  # No magic numbers (0 is always accepted by the check)
+  readability-magic-numbers.IgnoredIntegerValues: '1'
+  readability-magic-numbers.IgnorePowersOf2IntegerValues: false
+CustomChecks:
+  # No while in the project, except while( 1u ) of the default handlers (Nvic)
+  - Name: no-while
+    Query: |
+      match stmt(anyOf(whileStmt(unless(allOf(hasCondition(ignoringParenImpCasts(integerLiteral(equals(1)))),
+                                              hasAncestor(functionDecl(matchesName("(_Handler|_[A-Za-z]*DefaultHandler|_Default[A-Za-z]*Isr)$")))))),
+                       doStmt())).bind("loop")
+    Diagnostic:
+      - BindName: loop
+        Message: "while / do-while is not allowed, use a for loop"
+        Level: Warning
+  # Every if / else if has an else
+  - Name: if-without-else
+    Query: |
+      match ifStmt(unless(hasElse(stmt()))).bind("if")
+    Diagnostic:
+      - BindName: if
+        Message: "if has no else branch"
+        Level: Warning
+  # No function call in a condition
+  - Name: call-in-condition
+    Query: |
+      match ifStmt(hasCondition(expr(anyOf(callExpr(), hasDescendant(callExpr()))).bind("cond")))
+    Diagnostic:
+      - BindName: cond
+        Message: "function call in the condition, read the value into a local variable first"
+        Level: Warning
+  # No ternary operator
+  - Name: no-ternary
+    Query: |
+      match conditionalOperator().bind("op")
+    Diagnostic:
+      - BindName: op
+        Message: "ternary operator is not allowed, use if / else"
+        Level: Warning
+  # No switch
+  - Name: no-switch
+    Query: |
+      match switchStmt().bind("sw")
+    Diagnostic:
+      - BindName: sw
+        Message: "switch is not allowed, use if / else if / else"
+        Level: Warning
+  # Coding_Style.md: no extern variables, data behind getters and setters. Except symbols of the linker script and of
+  # the C library (leading underscore, e.g. _sdata) and the CMSIS variables used by the ST drivers
+  - Name: no-extern-variable
+    Query: |
+      match varDecl(hasExternalFormalLinkage(), unless(hasDeclContext(cxxRecordDecl())), unless(isConstexpr()),
+                    unless(matchesName("::_[A-Za-z0-9_]+$")),
+                    unless(matchesName("^::(SystemCoreClock|SystemD2Clock|AHBPrescTable|APBPrescTable|D1CorePrescTable|MSIRangeTable)$"))).bind("var")
+    Diagnostic:
+      - BindName: var
+        Message: "variable with external linkage, make it static and use a getter / setter"
+        Level: Warning
+  # MISRA: a void function without code contains return;
+  - Name: empty-void-function
+    Query: |
+      match functionDecl(isDefinition(), unless(isImplicit()), unless(cxxConstructorDecl()), unless(cxxDestructorDecl()),
+                         returns(voidType()), has(compoundStmt(statementCountIs(0)))).bind("fn")
+    Diagnostic:
+      - BindName: fn
+        Message: "empty body of a void function, it contains only return;"
+        Level: Warning
+  # Names of the modules: functions Module_Name (Gpio_Set_PinState), types module_Name_t (gpio_PinId_t),
+  # file scope variables module_Name (gpio_PeriphConf). C++: the class or namespace is the prefix of its functions
+  # (Get_Stats, Task). A part of a function name can be a number (Exti_Line0_1_IsrHandler, Itm_Transmit_8b), the last
+  # part of a function or type name can be a unit (Dwt_Get_ElapsedTime_us, rcc_Time_ms_t). Names given by others are
+  # accepted: functions of the C library (_init, _write), the entry points AppMain and BspMain, symbols of the linker
+  # script (_sdata) and the CMSIS variables
+  - Name: function-name
+    Query: |
+      match functionDecl(isDefinition(), unless(isImplicit()), unless(isMain()),
+                         unless(cxxConstructorDecl()), unless(cxxDestructorDecl()),
+                         unless(matchesName("^::[A-Z][A-Za-z0-9]*(_[A-Z0-9][A-Za-z0-9]*)+(_(ns|us|ms|mHz|mV|mC|degC|ppm|ppb|permille))?$")),
+                         unless(matchesName("^::(AppMain|BspMain|_init|_fini|_close|_lseek|_read|_write)$")),
+                         unless(allOf(anyOf(cxxMethodDecl(), hasDeclContext(namespaceDecl())),
+                                      matchesName("::[A-Z][A-Za-z0-9]*(_[A-Z0-9][A-Za-z0-9]*)*(_(ns|us|ms|mHz|mV|mC|degC|ppm|ppb|permille))?$")))).bind("fn")
+    Diagnostic:
+      - BindName: fn
+        Message: "function name is not Module_Name (e.g. Gpio_Set_PinState), in a C++ class or namespace Action_Object (e.g. Get_Stats)"
+        Level: Warning
+  - Name: type-name
+    Query: |
+      match typedefNameDecl(unless(isImplicit()),
+                            unless(matchesName("::[a-z][A-Za-z0-9]*(_[A-Z][A-Za-z0-9]*)*(_(ns|us|ms|mHz|mV|mC|degC|ppm|ppb|permille))?_t$"))).bind("type")
+    Diagnostic:
+      - BindName: type
+        Message: "type name is not module_Name_t (e.g. gpio_PinId_t)"
+        Level: Warning
+  - Name: global-variable-name
+    Query: |
+      match varDecl(hasGlobalStorage(), hasDeclContext(translationUnitDecl()),
+                    unless(matchesName("^::[a-z][A-Za-z0-9]*(_[A-Z][A-Za-z0-9]*)+$")),
+                    unless(matchesName("::_[A-Za-z0-9_]+$")),
+                    unless(matchesName("^::(SystemCoreClock|SystemD2Clock|AHBPrescTable|APBPrescTable|D1CorePrescTable|MSIRangeTable)$"))).bind("var")
+    Diagnostic:
+      - BindName: var
+        Message: "file scope variable name is not module_Name (e.g. gpio_PeriphConf)"
+        Level: Warning

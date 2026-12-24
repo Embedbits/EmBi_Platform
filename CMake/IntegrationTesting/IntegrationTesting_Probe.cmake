@@ -323,12 +323,13 @@ endfunction(IntegrationTesting_ReadMcuIdentification)
 # ADDRESS   [in]:  Register address
 # WIDTH     [in]:  b32 or b16
 # MASK      [in]:  Mask of the value
+# ARGN      [in]:  Other options of probe-rs (eg. --connect-under-reset)
 #------------------------------------------------------------------------------#
 function(IntegrationTesting_ReadRegister VALUE_VAR SELECTOR CHIP ADDRESS WIDTH MASK)
 
     execute_process(
         COMMAND "${IT_PROBE_RS}" read ${WIDTH} ${ADDRESS} 1
-                --chip "${CHIP}" --probe "${SELECTOR}" --non-interactive
+                --chip "${CHIP}" --probe "${SELECTOR}" --non-interactive ${ARGN}
         RESULT_VARIABLE READ_RESULT
         OUTPUT_VARIABLE READ_OUTPUT
         ERROR_VARIABLE  READ_ERROR
@@ -352,6 +353,8 @@ endfunction(IntegrationTesting_ReadRegister)
 # (IntegrationTesting_ReadMcuIdentification) and returns the matching MCUs.
 # When the generic core does not read the registers, the devices of the MCUs of
 # the same register set are tried (the first device that reads them is used).
+# A failed read of the flash size register is repeated under reset (the MCU
+# restarts its firmware) - the caller holds the probe lock.
 #
 # MATCHED_VAR [out]: List of MCUs matching ID and flash size
 # TEXT_VAR    [out]: Read values for messages ("ID 0x413, 1024 KB" / "ID not read")
@@ -424,6 +427,17 @@ function(IntegrationTesting_IdentifyProbe MATCHED_VAR TEXT_VAR SELECTOR MCUS)
                                             "${IT_MCU_${MCU}_FLASH_SIZE_ADDRESS}"
                                             b16
                                             0xFFFF)
+            # A register not readable while the firmware runs (eg. STM32H5, also halted) is read under reset, any
+            # family - the MCU restarts its firmware (the detection reads only a probe it locked)
+            if(NOT FLASH_SIZE)
+                IntegrationTesting_ReadRegister(FLASH_SIZE
+                                                "${SELECTOR}"
+                                                "${READ_CHIP}"
+                                                "${IT_MCU_${MCU}_FLASH_SIZE_ADDRESS}"
+                                                b16
+                                                0xFFFF
+                                                --connect-under-reset)
+            endif()
             if(FLASH_SIZE)
                 math(EXPR FLASH_SIZE_KB "${FLASH_SIZE}")
             endif()

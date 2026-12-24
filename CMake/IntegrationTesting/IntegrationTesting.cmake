@@ -25,6 +25,12 @@
 # by the next test. The host knows no MCU, board or probe vendor - all target
 # data are parameters (or the boards file of the project).
 #
+# Firmware bigger than the flash: a test firmware that overflows the memory region FLASH of the
+# linker script is linked into RAM (IntegrationTesting_Link.cmake, the linker launcher of every
+# firmware): .isr_vector stays in FLASH (reset and exception vectors pointing into RAM), every
+# other section is in RAM, which keeps the firmware over the resets of the test cases. The size
+# decides, no MCU is named; a firmware that fits into neither fails.
+#
 # Required tools (parameter or environment variable):
 #   UNITY_ROOT            - Unity root folder (src/unity.c), artifact "unity"
 #   PROBE_RS_EXECUTABLE   - probe-rs, artifact "probe-rs" (probe search, MCU
@@ -494,6 +500,7 @@ target_compile_definitions(unity
 # it by the architecture (IntegrationTesting_Core.h).
 add_library(ItCore STATIC
     ${INTEGRATION_TESTING_DIR}/ItCore/IntegrationTesting.c
+    ${INTEGRATION_TESTING_DIR}/ItCore/IntegrationTesting_CoreArmv6m.c
     ${INTEGRATION_TESTING_DIR}/ItCore/IntegrationTesting_CoreArmv7m.c
     ${INTEGRATION_TESTING_DIR}/ItCore/IntegrationTesting_CoreArmv8m.c
 )
@@ -863,6 +870,15 @@ function(IntegrationTesting_Add_Test)
 
     # The firmware is linked again when the linker script (Bsp/Linker or USER_LINKER_SCRIPT) changes
     set_property(TARGET ${TEST_TARGET} APPEND PROPERTY LINK_DEPENDS "${LINKER_SCRIPT}")
+
+    # A firmware that does not fit into the flash of the MCU is linked into the RAM (the size decides,
+    # IntegrationTesting_Link.cmake)
+    set(IT_LINKER_LAUNCHER "${CMAKE_COMMAND}" -P "${INTEGRATION_TESTING_DIR}/IntegrationTesting_Link.cmake" --)
+    set_target_properties(${TEST_TARGET}
+        PROPERTIES
+            C_LINKER_LAUNCHER   "${IT_LINKER_LAUNCHER}"
+            CXX_LINKER_LAUNCHER "${IT_LINKER_LAUNCHER}"
+    )
 
     target_include_directories(${TEST_TARGET}
         PRIVATE

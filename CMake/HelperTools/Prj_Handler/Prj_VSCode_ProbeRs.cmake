@@ -26,6 +26,7 @@
 # cmake -DFUNCTION_ID="PROVIDE" -DMCU=STM32F407xG                       -P Prj_VSCode_ProbeRs.cmake : Find or download the probe-rs artifact
 # cmake -DFUNCTION_ID="DAP_SERVER" -DMCU=STM32F407xG -P Prj_VSCode_ProbeRs.cmake -- dap-server --port 50000 ... : Run probe-rs with the arguments after "--"
 # cmake -DFUNCTION_ID="DEBUG_SERVE" -DBUILD=ON                          -P Prj_VSCode_ProbeRs.cmake : Build the firmware and serve the picked board
+# cmake -DFUNCTION_ID="DEBUG_SERVE" -DBUILD=ON -DDEBUG_SERVER=gdb -DDEBUG_TARGET_FILE=<file> -P Prj_VSCode_ProbeRs.cmake : Build the firmware and serve the board of a debug configuration of STM32CubeIDE
 #
 # The probe-rs version is the one configured for the integration test preset of
 # the MCU (ARTIFACTS_HANDLER_REQ_LIST), not the newest cached version.
@@ -52,8 +53,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../IntegrationTesting/IntegrationTesting_R
 # Read project root folder path
 SysConfig_Get_ProjectRootPath(PROJECT_ROOT_PATH)
 
-# Board picked by the inputs of the debug configuration of a picked board (Prj_VSCode_Handler.cmake)
-set(VSCODE_DEBUG_TARGET_FILE    "${PROJECT_ROOT_PATH}/Build/DebugTarget.cmake")
+# Board picked by the inputs of the debug configuration of a picked board (Prj_VSCode_Handler.cmake) or the board of a
+# debug configuration of STM32CubeIDE (DEBUG_TARGET_FILE of its preparation, Prj_CubeIDE_Handler.cmake)
+if(DEFINED DEBUG_TARGET_FILE)
+    set(VSCODE_DEBUG_TARGET_FILE "${DEBUG_TARGET_FILE}")
+else()
+    set(VSCODE_DEBUG_TARGET_FILE "${PROJECT_ROOT_PATH}/Build/DebugTarget.cmake")
+endif()
 
 # Build handler (Debug firmware of the picked board)
 set(VSCODE_BUILD_HANDLER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/../Build_Handler/Build_Handler.cmake")
@@ -132,12 +138,21 @@ endfunction()
 #              "EmBi: debug server listening on port <port>" when the debug configuration can connect.
 #              The task ends with the debug session or with an error (board used by another client,
 #              build error, agent not reachable).
+#              DEBUG_SERVER selects the server: dap (default, VS Code), gdb (STM32CubeIDE - GDB server of
+#              the IT agent, embi-agent debug-server --server gdb, "EmBi: GDB server listening on port
+#              <port>"; agent tools without it are reported before the start) or none (STM32CubeIDE - a
+#              board of this machine, the board is only prepared, STM32CubeIDE starts its ST-LINK GDB
+#              server).
 # ------------------------------------------------------------------------------
 function(Prj_VSCode_ProbeRs_Serve)
 
     if(NOT EXISTS "${VSCODE_DEBUG_TARGET_FILE}")
         message(FATAL_ERROR "${VSCODE_DEBUG_TARGET_FILE} not found - start the debug configuration \"EmBi: Debug on "
                             "board\" (its inputs pick the board).")
+    endif()
+
+    if("${DEBUG_SERVER}" STREQUAL "")
+        set(DEBUG_SERVER dap)
     endif()
 
     include("${VSCODE_DEBUG_TARGET_FILE}")
@@ -183,6 +198,12 @@ function(Prj_VSCode_ProbeRs_Serve)
         endforeach()
     endif()
 
+    # A board of this machine debugged by STM32CubeIDE - its ST-LINK GDB server is started by STM32CubeIDE
+    if("${DEBUG_SERVER}" STREQUAL "none")
+        message(STATUS "EmBi: ${DEBUG_TARGET_TEXT} prepared for debugging")
+        return()
+    endif()
+
     IntegrationTesting_ProvideProbeRs(PROBE_RS "${PROJECT_ROOT_PATH}" "${DEBUG_MCU}")
     IntegrationTesting_Get_LockHolder(HOLDER "debugging")
 
@@ -196,6 +217,24 @@ function(Prj_VSCode_ProbeRs_Serve)
     else()
 
         IntegrationTesting_Get_ProbeRsVersion(PROBE_RS_VERSION "${PROBE_RS}")
+
+        # GDB server: agent tools without it ignore --server and would start a DAP server
+        set(SERVER_ARGS "")
+        if("${DEBUG_SERVER}" STREQUAL "gdb")
+            IntegrationTesting_AgentCall(VERSION_RESULT VERSION_ERROR "${DEBUG_SSH_TARGET}" "${DEBUG_HOST_TOOLS}" ""
+                                         version)
+            if(NOT "${VERSION_ERROR}" STREQUAL "")
+                message(FATAL_ERROR "IT agent ${DEBUG_HOST}: ${VERSION_ERROR}.")
+            endif()
+            string(JSON SERVERS ERROR_VARIABLE SERVERS_ERROR GET "${VERSION_RESULT}" servers)
+            if(SERVERS_ERROR OR
+               NOT "${SERVERS}" MATCHES "\"gdb\"")
+                message(FATAL_ERROR "The agent tools of the IT agent ${DEBUG_HOST} (${DEBUG_SSH_TARGET}) have no GDB "
+                                    "server (embi-agent debug-server --server gdb) - the pipeline ItAgentUpdate of "
+                                    "EmBi_Tester installs the current ones.")
+            endif()
+            set(SERVER_ARGS --server gdb --chip "${DEBUG_CHIP}")
+        endif()
 
         # The local port of the tunnel of the previous session of a restart may still be closing
         foreach(POLL_IDX RANGE 1 30)
@@ -222,7 +261,8 @@ function(Prj_VSCode_ProbeRs_Serve)
                                          --probe-rs
                                          "${PROBE_RS_VERSION}"
                                          --holder
-                                         "${HOLDER}")
+                                         "${HOLDER}"
+                                         ${SERVER_ARGS})
 
         execute_process(COMMAND ${SSH_COMMAND} "${REMOTE_COMMAND}"
                         RESULT_VARIABLE SERVE_RESULT)
@@ -231,6 +271,15 @@ function(Prj_VSCode_ProbeRs_Serve)
             message(FATAL_ERROR "embi-agent is not installed on the IT agent ${DEBUG_HOST} (${DEBUG_SSH_TARGET}) - the "
                                 "pipeline ItAgentUpdate of EmBi_Tester installs it (or tools of the host in "
                                 "ItHosts.json).")
+        endif()
+
+        # The port of a debug configuration of STM32CubeIDE is given by the detection of the boards - Windows may
+        # reserve it after a restart
+        if(SERVE_RESULT EQUAL IT_REMOTE_SSH_FAILED AND
+           DEFINED DEBUG_TARGET_FILE)
+            message(FATAL_ERROR "SSH connection to ${DEBUG_SSH_TARGET} or its tunnel from port ${DEBUG_LOCAL_PORT} "
+                                "failed (see above) - when the port cannot be used, detect the connected boards again "
+                                "(Setup - Detect connected boards).")
         endif()
 
     endif()

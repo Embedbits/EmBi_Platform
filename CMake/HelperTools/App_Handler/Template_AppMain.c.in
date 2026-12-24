@@ -25,7 +25,7 @@
  */
 void AppMain(void)
 {
-    while(1)
+    for( ; ; )
     {
 
     }

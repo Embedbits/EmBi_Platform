@@ -91,8 +91,9 @@ echo 6: Module update (Updater)
 echo 7: Artifacts (artifacts handler)
 echo 8: Initialize STM32CubeIDE project
 echo 9: Initialize VSCode project
+echo 10: Detect connected boards (STM32CubeIDE debug configurations)
 echo =====================================
-set /p choice=Enter your selection (0-9):
+set /p choice=Enter your selection (0-10):
 
 if "%choice%"=="0" goto MENU
 if "%choice%"=="1" goto RUN_BSP_CONFIG
@@ -104,6 +105,7 @@ if "%choice%"=="6" goto RUN_MODULE_UPDATE
 if "%choice%"=="7" goto ARTIFACTS
 if "%choice%"=="8" goto RUN_INIT_CUBEIDE
 if "%choice%"=="9" goto RUN_INIT_VSCODE
+if "%choice%"=="10" goto RUN_DETECT_BOARDS
 
 echo Incorrect selection. Try again.
 pause
@@ -112,8 +114,26 @@ goto INITIALIZATION
 
 :RUN_INIT_CUBEIDE
 cls
-set /p PROJECT_NAME=Enter project name (without spaces):
-cmake -DPROJECT_NAME=%PROJECT_NAME% -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
+rem Configurations of the MCUs come from the Ral presets of the BSP module
+if exist "..\Bsp\Ral\RalPresets.json" goto RUN_INIT_CUBEIDE_START
+echo BSP module is not initialized yet - run "BSP module - Configuration" first.
+set "RETURN_ANSWER=Y"
+set /p RETURN_ANSWER=Return to the configuration menu (Y/n):
+if /i not "%RETURN_ANSWER%"=="n" goto INITIALIZATION
+
+:RUN_INIT_CUBEIDE_START
+cmake -DFUNCTION_ID="FIRMWARE_NAME" -P CMake/HelperTools/Prj_Handler/Prj_VSCode_Handler.cmake
+set "FIRMWARE_NAME="
+set /p FIRMWARE_NAME=Enter project name - also the firmware name ^<name^>_^<build type^>.elf (without spaces, empty = keep current):
+cmake -DFUNCTION_ID="INIT" "-DFIRMWARE_NAME=%FIRMWARE_NAME%" -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
+pause
+goto INITIALIZATION
+
+
+:RUN_DETECT_BOARDS
+cls
+rem Boards of this machine and of the IT agents of ItHosts.json - debug configurations of the STM32CubeIDE project
+cmake -DFUNCTION_ID="BOARDS" -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
 pause
 goto INITIALIZATION
 
@@ -237,10 +257,21 @@ set /p MCU_ID=Enter MCU ID (numerical):
 if "%MCU_ID%"=="" goto MENU
 if "%MCU_ID%"=="0" goto MENU
 set "BUILD_TYPE_ID=1"
-set /p BUILD_TYPE_ID=Enter build type (1: Debug, 2: Release - default Debug):
+set /p BUILD_TYPE_ID=Enter build type (1: Debug, 2: Release, 3: Integration test binaries - default Debug):
 set "BUILD_TYPE=Debug"
+set "TEST_ID=0"
 if "%BUILD_TYPE_ID%"=="2" set "BUILD_TYPE=Release"
-cmake -DFUNCTION_ID="BUILD" -DMCU_ID=%MCU_ID% -DBUILD_TYPE=%BUILD_TYPE% -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+if not "%BUILD_TYPE_ID%"=="3" goto BUILD_TYPE_SELECTED
+rem Firmware of the integration tests of the MCU without execution - the test sets are known after the configuration
+set "BUILD_TYPE=IntegrationTest"
+cmake -DFUNCTION_ID="IT_BUILD_SET_LIST" -DMCU_ID=%MCU_ID% -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+if errorlevel 1 (
+    pause
+    goto MENU
+)
+set /p TEST_ID=Enter test set ID (numerical, 0 = All test sets):
+:BUILD_TYPE_SELECTED
+cmake -DFUNCTION_ID="BUILD" -DMCU_ID=%MCU_ID% -DBUILD_TYPE=%BUILD_TYPE% -DTEST_ID=%TEST_ID% -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
 pause
 goto MENU
 
@@ -318,9 +349,17 @@ if errorlevel 1 (
 )
 set "TEST_ID=0"
 set /p TEST_ID=Enter test set ID (numerical, 0 = All test sets):
+:RUN_TESTS_AGAIN
 cmake -DFUNCTION_ID="TEST_RUN" -DTEST_TYPE=%TEST_TYPE% -DTARGET_ID=%TARGET_ID% -DTEST_ID=%TEST_ID% -DTEST_COVERAGE=%TEST_COVERAGE% -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
-pause
-goto MENU
+rem The firmware is already built - next test sets of the same target run without the build
+echo.
+set "CONTINUE_ANSWER="
+set /p CONTINUE_ANSWER=Continue with testing (Y/n):
+if /i "%CONTINUE_ANSWER%"=="n" goto RUN_TESTS
+cmake -DFUNCTION_ID="TEST_SET_LIST" -DTEST_TYPE=%TEST_TYPE% -DTARGET_ID=%TARGET_ID% -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+set "TEST_ID=0"
+set /p TEST_ID=Enter test set ID (numerical, 0 = All test sets):
+goto RUN_TESTS_AGAIN
 
 :RUN_TESTS_COVERAGE
 cls

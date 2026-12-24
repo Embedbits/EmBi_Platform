@@ -26,6 +26,26 @@ include_guard(GLOBAL)
 
 #================================ Functions ===================================#
 
+# Resolves COV_TEST_SET to exact source files declared by UUT_SOURCES.
+function(coverageSummary_ResolveTestSet OUT_FILES TEST_SET TEST_SET_MAP)
+
+    set(OUT_VALUE "")
+
+    if(NOT "${TEST_SET}" STREQUAL "" AND NOT "${TEST_SET}" STREQUAL "all test sets")
+        if(EXISTS "${TEST_SET_MAP}")
+            include("${TEST_SET_MAP}")
+            string(MD5 TEST_SET_ID "${TEST_SET}")
+            set(MAP_VARIABLE "UNIT_TEST_COVERAGE_SOURCES_${TEST_SET_ID}")
+            if(DEFINED ${MAP_VARIABLE})
+                set(OUT_VALUE ${${MAP_VARIABLE}})
+            endif()
+        endif()
+    endif()
+
+    set(${OUT_FILES} ${OUT_VALUE} PARENT_SCOPE)
+
+endfunction()
+
 #------------------------------------------------------------------------------#
 # Percentage with one decimal place rounded down (99.96 % is not shown as
 # 100.0 %), "-" if there is nothing to cover.
@@ -124,7 +144,7 @@ endfunction(coverageSummary_Row)
 # FILTER          [in]:  Regular expression of the path ("" = all files)
 # TITLE           [in]:  Title of the table
 #------------------------------------------------------------------------------#
-function(coverageSummary_Print TOTAL_LINES_VAR SUMMARY_FILE GROUP FILTER TITLE)
+function(coverageSummary_Print TOTAL_LINES_VAR SUMMARY_FILE GROUP FILTER TITLE TEST_SET_FILES)
 
     if(NOT EXISTS "${SUMMARY_FILE}")
         message(FATAL_ERROR "Coverage summary ${SUMMARY_FILE} does not exist. Create the report first "
@@ -147,7 +167,23 @@ function(coverageSummary_Print TOTAL_LINES_VAR SUMMARY_FILE GROUP FILTER TITLE)
             string(JSON FILE_JSON GET "${SUMMARY_JSON}" files ${FILE_IDX})
             string(JSON FILE_NAME GET "${FILE_JSON}" filename)
 
-            if(NOT "${FILTER}" STREQUAL "" AND NOT FILE_NAME MATCHES "${FILTER}")
+            set(FILE_INCLUDED FALSE)
+
+            if(TEST_SET_FILES)
+                string(REPLACE "\\" "/" FILE_NAME_NORMALIZED "${FILE_NAME}")
+                foreach(TEST_SET_FILE IN LISTS TEST_SET_FILES)
+                    if("${FILE_NAME_NORMALIZED}" STREQUAL "${TEST_SET_FILE}")
+                        set(FILE_INCLUDED TRUE)
+                    endif()
+                endforeach()
+            else()
+                set(FILE_INCLUDED TRUE)
+                if(NOT "${FILTER}" STREQUAL "" AND NOT FILE_NAME MATCHES "${FILTER}")
+                    set(FILE_INCLUDED FALSE)
+                endif()
+            endif()
+
+            if(NOT FILE_INCLUDED)
                 continue()
             endif()
 
@@ -305,7 +341,14 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
         set(COV_FILTER "$ENV{COV_FILTER}")
     endif()
 
-    coverageSummary_Print(COV_LINES_PERCENT "${COV_SUMMARY_FILE}" "${COV_GROUP}" "${COV_FILTER}" "${COV_TITLE}")
+    if(NOT COV_TEST_SET AND DEFINED ENV{COV_TEST_SET})
+        set(COV_TEST_SET "$ENV{COV_TEST_SET}")
+    endif()
+
+    set(COV_TEST_SET_FILES "")
+    coverageSummary_ResolveTestSet(COV_TEST_SET_FILES "${COV_TEST_SET}" "${COV_TEST_SET_MAP}")
+
+    coverageSummary_Print(COV_LINES_PERCENT "${COV_SUMMARY_FILE}" "${COV_GROUP}" "${COV_FILTER}" "${COV_TITLE}" "${COV_TEST_SET_FILES}")
     coverageSummary_Check("${COV_LINES_PERCENT}" "${COV_MIN_LINES}")
 
 endif()

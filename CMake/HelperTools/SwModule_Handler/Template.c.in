@@ -59,7 +59,7 @@
  */
 void @FUNCTION_PREFIX@_Init( void )
 {
-
+    return;
 }
 
 
@@ -73,7 +73,7 @@ void @FUNCTION_PREFIX@_Init( void )
  */
 void @FUNCTION_PREFIX@_Deinit( void )
 {
-
+    return;
 }
 
 
@@ -86,7 +86,7 @@ void @FUNCTION_PREFIX@_Deinit( void )
  */
 void @FUNCTION_PREFIX@_Task( void )
 {
-
+    return;
 }
 
 /* =========================== LOCAL FUNCTIONS ============================== */

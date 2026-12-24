@@ -89,6 +89,12 @@ else()
         # Generation of MCU_ID value (STM32U5A5xx, STM32F431xx...)
         string(REGEX MATCH "STM32([A-Z][0-9][A-Z0-9][0-9])" _ ${TARGET_MCU_TEMP})
         set(MCU_ID "STM32${CMAKE_MATCH_1}xx")
+
+        # STM32H7 with SMPS (ordering code ending with Q) is an own device of the CMSIS header (STM32H7A3xxQ)
+        if("${TARGET_MCU_TEMP}" MATCHES "^STM32H7.*Q$")
+            set(MCU_ID "${MCU_ID}Q")
+        endif()
+
         message(STATUS "MCU_ID: ${MCU_ID}")
         
         # Generation of MCU_FAMILY_ID value (STM32U5xx, STM32F4xx...) - family of the
@@ -252,6 +258,13 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "Release" OR 
         foreach(PLATFORM_RUNNING_CORE IN LISTS TARGET_CORES)
             add_compile_definitions(TARGET_CORES_${PLATFORM_RUNNING_CORE})
         endforeach()
+    endif()
+
+    # Check of the coding rules by clang-tidy (artifact clang) for the targets created below: warnings in the Debug
+    # build, errors in the Release build. Third-party code switches it off in its CMakeLists.txt (CodingStyle/README.md).
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "Release")
+        include("${CMAKE_CURRENT_LIST_DIR}/CodingStyle/CodingStyle.cmake")
+        CodingStyle_Enable()
     endif()
 
     # BSP part processing (Needs to be processed first because of MCU configuration)

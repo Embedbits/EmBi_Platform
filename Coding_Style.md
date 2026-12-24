@@ -11,6 +11,9 @@
 Variables shall use **lower camelCase** naming.  
 The variable name **must contain at least three characters**.
 
+This applies to local variables and parameters. A variable at file scope is always `static` and uses the module
+prefix: `module_Name` (see Constants).
+
 ### ❌ Incorrect
 ```c
 int x, y, z;
@@ -42,14 +45,15 @@ If such variable is found, its creator shall be publicly lynched (figuratively �
 
 ## 🧱 Data Types
 
-Type names follow the **lowerCamelCase** pattern but must **end with `_t`**,  
+Type names start with the **module prefix** in lower case, followed by an underscore and the name in
+**UpperCamelCase** (`module_Name_t`), and must **end with `_t`**,  
 following the standard naming used in `<stdint.h>` (e.g., `uint8_t`, `uint16_t`, etc.).
 
 ### ✅ Example
 ```c
-typedef uint16_t temperature_t;
-typedef float    voltage_t;
-typedef uint8_t  humidity_t;
+typedef uint16_t sensor_Temperature_t;
+typedef float    sensor_Voltage_t;
+typedef uint8_t  sensor_Humidity_t;
 ```
 
 > 🧩 **Reason:**  
@@ -63,12 +67,12 @@ Do **not** use plain `uint8_t`, `uint16_t`, etc., directly in your project.
 Instead, define **custom, semantically meaningful typedefs**.
 
 > ✅ This prevents mixing incompatible variables:  
-> you can’t accidentally assign a `temperature_t` to a `humidity_t`.
+> you can’t accidentally assign a `sensor_Temperature_t` to a `sensor_Humidity_t`.
 
 ```c
-temperature_t temp = 25;
-humidity_t humidity = 40;
-temp = humidity; // ❌ Compilation error
+sensor_Temperature_t temperature = 25;
+sensor_Humidity_t    humidity    = 40;
+temperature = humidity; // ❌ Compilation error
 ```
 
 This enforces **type safety** and **reduces debugging time**.
@@ -77,14 +81,15 @@ This enforces **type safety** and **reduces debugging time**.
 
 ## 🧭 Function Names
 
-Function names shall use **UpperCamelCase** style.  
-Each function should include the **module prefix** to clarify ownership.
+Function names start with the **module name** in UpperCamelCase, followed by an underscore and the name in
+UpperCamelCase parts separated by underscores, usually the action and the object (`Module_Action_Object`).  
+Static (private) functions use the same pattern - the **module prefix** clarifies ownership.
 
 ### ✅ Example
 ```c
-rcc_InitSystemClock();
-rcc_GetClockFrequency();
-gpio_SetPinState(GPIOA, PIN_5, true);
+Rcc_Init()
+Rcc_Get_PeriphState()
+Gpio_Set_PinStateActive()
 ```
 
 > 📘 **Why:**  
@@ -127,16 +132,16 @@ Modbus_Transport.c
 
 ## 🗂️ Enumerations
 
-Enumeration types follow **UpperCamelCase** for the type and **UPPER_CASE** for enumerators.
+Enumeration types follow the type pattern (`module_Name_t`), the enumerators are **UPPER_CASE** starting with the
+module name.
 
 ### ✅ Example
 ```c
 typedef enum
 {
-    STATE_IDLE,
-    STATE_RUNNING,
-    STATE_ERROR
-} systemState_t;
+    GPIO_PIN_LEVEL_LOW = 0u,
+    GPIO_PIN_LEVEL_HIGH
+}   gpio_PinLevel_t;
 ```
 
 > 📘 **Why:**  
@@ -146,12 +151,13 @@ typedef enum
 
 ## 🧮 Constants
 
-Constants defined in code (not macros) shall use **UpperCamelCase** names.
+Constants defined in code (not macros) are `static const` variables at file scope: the **module prefix** in lower
+case, an underscore and the name in **UpperCamelCase** (`module_Name`), the same as every variable at file scope.
 
 ### ✅ Example
 ```c
-const uint32_t SystemTimeoutMs = 5000;
-const float    PiValue = 3.14159f;
+static const rcc_TimeoutMs_t rcc_SystemTimeoutMs = 5000u;
+static const math_Float_t    math_PiValue        = 3.14159f;
 ```
 
 > 💡 Prefer `const` over `#define` wherever possible — it provides type checking and scope control.
@@ -160,35 +166,35 @@ const float    PiValue = 3.14159f;
 
 ## 🧰 Structs and Unions
 
-Structure names use **UpperCamelCase**,  
-while their members use **lowerCamelCase**.
+Structure types follow the type pattern (`module_Name_t`),  
+and their members use **UpperCamelCase** too.
 
 ### ✅ Example
 ```c
 typedef struct
 {
-    uint8_t  deviceId;
-    uint16_t firmwareVersion;
-    float    batteryVoltage;
-} DeviceInfo_t;
+    uint8_t  DeviceId;
+    uint16_t FirmwareVersion;
+    float    BatteryVoltage;
+}   sensor_DeviceInfo_t;
 ```
 
 > 📘 **Why:**  
-> Consistent casing clearly differentiates between the structure type and its fields.
+> A member (`deviceInfo.DeviceId`) is immediately distinguished from a local variable or parameter (`deviceId`).
 
 ---
 
 ## 🔣 Macros and Inline Functions
 
 - Macros (`#define`) → **UPPER_CASE_WITH_UNDERSCORES**  
-- Inline helper functions → **UpperCamelCase** (same as normal functions)
+- Inline helper functions → **`Module_Name`** (same as normal functions)
 
 ### ✅ Example
 ```c
 #define ENABLE_INTERRUPTS()   __enable_irq()
 #define DISABLE_INTERRUPTS()  __disable_irq()
 
-static inline void DelayMs(uint32_t ms) { ... }
+static inline void Sys_Delay_Ms( sys_TimeMs_t delayTime ) { ... }
 ```
 
 ---
@@ -200,11 +206,14 @@ Use **Doxygen-style comments** for all public functions, types, and macros.
 ### ✅ Example
 ```c
 /**
- * @brief  Initializes system clocks.
- * @param  None
- * @retval None
+ * \brief Initializes the system clocks
+ *
+ * \param clockConfig [in]: Clock configuration.
+ *
+ * \return State of request execution. Returns \ref RCC_REQUEST_OK if request was
+ *         success, otherwise returns \ref RCC_REQUEST_ERROR.
  */
-void Rcc_InitSystemClock(void);
+rcc_RequestState_t Rcc_Init( rcc_ConfigStruct_t * const clockConfig );
 ```
 
 > 💡 Keep comments short, precise, and written in **English**.  
@@ -217,26 +226,38 @@ void Rcc_InitSystemClock(void);
 | Rule | Description |
 |------|--------------|
 | Indentation | 4 spaces, never tabs |
-| Braces | K&R style (`{` on the same line) |
+| Braces | Allman style (`{` on its own line) |
 | Max line length | 120 characters |
-| Spaces | Always space after commas and around operators |
+| Spaces | Always space after commas, around operators and inside the parentheses of calls, declarations and conditions (`Gpio_Init( void )`, `if( 0u != value )`), no space between `if` / `for` and `(` |
+| Conditions | Constant on the left side (`GPIO_REQUEST_OK == retValue`); more conditions one per line, aligned in columns |
 | Empty lines | Use to visually separate logical sections |
-| Include guards | `#ifndef MODULE_FILENAME_H` format |
-| Includes order | `<system>` → `"project"` → `"module"` |
+| Include guards | `#ifndef MODULE_FILENAME_H` format (`GPIO_GPIO_TYPES_H`) |
+| Includes order | Self include (`"Gpio.h"`) → files of the module (`"Gpio_Port.h"`, `"Gpio_Types.h"`) → system headers and other modules, each with a short comment |
 
 ### ✅ Example
 ```c
-#include <stdint.h>
-#include "Rcc_Config.h"
-#include "Gpio_Handler.h"
+#include "Gpio.h"                           /* Self include                   */
+#include "Gpio_Port.h"                      /* Own port file include          */
+#include "Gpio_Types.h"                     /* Module types definitions       */
+#include <stddef.h>                         /* offsetof                       */
+#include "Rcc_Port.h"                       /* RCC handler functionality      */
 
-void Gpio_Init(void)
+gpio_RequestState_t Gpio_Set_PinStateActive( gpio_PortId_t portId, gpio_PinId_t pinId, gpio_PinLevel_t pinActiveLevel )
 {
-    gpioState_t state = GPIO_LOW;
-    if (state == GPIO_LOW)
+    gpio_RequestState_t retValue = GPIO_REQUEST_ERROR;
+
+    if( ( GPIO_PORT_CNT       >  portId         ) &&
+        ( GPIO_PIN_ID_CNT     >  pinId          ) &&
+        ( GPIO_PIN_LEVEL_HIGH >= pinActiveLevel )    )
     {
-        gpio_SetPinState(GPIOA, PIN_5, true);
+        retValue = Gpio_Set_PinLevel( portId, pinId, pinActiveLevel );
     }
+    else
+    {
+        retValue = GPIO_REQUEST_ERROR;
+    }
+
+    return ( retValue );
 }
 ```
 
@@ -244,22 +265,76 @@ void Gpio_Init(void)
 
 ## 🧩 Namespaces and Prefixing
 
-Every module must have a **unique prefix** (e.g., `rcc_`, `gpio_`, `adc_`).  
+Every module must have a **unique prefix**: the module name, in UpperCamelCase for functions (`Rcc_`, `Gpio_`) and in
+lower case for types and variables at file scope (`rcc_`, `gpio_`).  
 This ensures function and type names do not collide across the system.
 
 > 📘 **Rule of thumb:**  
 > - Prefix = module name  
-> - CamelCase = function  
-> - _t = type  
-> - lowerCamelCase = variable  
+> - `Module_Name` = function  
+> - `module_Name_t` = type  
+> - `module_Name` = variable at file scope, lowerCamelCase = local variable and parameter  
 
 Example consistency:
 ```
-rcc_Init()
-rcc_Config_t
-rccState_t
-rcc_GetClock()
+Rcc_Init()               function
+Rcc_Get_PeriphState()    function
+rcc_ConfigStruct_t       type
+rcc_RequestState_t       type
+rcc_RegBankConfig        static const at file scope
+RCC_REQUEST_OK           enumerator
 ```
+
+---
+
+## ➕ C++ Code
+
+C++ code follows the rules above, except for names inside classes and namespaces - the class or the namespace is the
+prefix there:
+
+| Element | Style | Example |
+|----------|--------|----------|
+| Method, function in a namespace | `Action_Object` or one UpperCamelCase word, **no module prefix** | `Get_Stats()`, `Task()` |
+| Private and protected class member | lowerCamelCase | `txQueue` |
+| Structure member | UpperCamelCase, the same as in C | `ForwardedCnt` |
+
+### ✅ Example
+```cpp
+typedef struct
+{
+    uint32_t ForwardedCnt;
+    uint32_t OverflowCnt;
+}   crsf_BridgeStats_t;
+
+namespace Crsf
+{
+    class Bridge
+    {
+        public:
+            void               Task( void );
+            crsf_BridgeStats_t Get_Stats( void ) const;
+
+        private:
+            crsf_BridgeStats_t bridgeStats;
+    };
+}
+
+crsf_BridgeStats_t Crsf::Bridge::Get_Stats( void ) const
+{
+    return ( this->bridgeStats );
+}
+```
+
+> 📘 **Why:**  
+> `Crsf::Bridge::Get_Stats()` already names the module, a prefix in the method name would repeat it.
+
+---
+
+## 🤖 Automatic Check
+
+The build checks the rules with **clang-tidy**: findings are **warnings** in the Debug build and **errors** in the
+Release build. Third-party code switches the check off in its own `CMakeLists.txt`. Details, the list of the checked
+rules and the requirements: [CMake/CodingStyle/README.md](./CMake/CodingStyle/README.md).
 
 ---
 
@@ -267,12 +342,15 @@ rcc_GetClock()
 
 | Element | Style | Example |
 |----------|--------|----------|
-| Variable | lowerCamelCase | `loopIndex`, `sensorCount` |
-| Type | lowerCamelCase + `_t` | `temperature_t`, `systemState_t` |
-| Function | UpperCamelCase | `Rcc_InitSystemClock()` |
+| Local variable, parameter | lowerCamelCase | `loopIndex`, `sensorCount` |
+| Variable at file scope | module prefix + UpperCamelCase | `gpio_PeriphConf` |
+| Type | module prefix + UpperCamelCase + `_t` | `gpio_PinLevel_t`, `sensor_Temperature_t` |
+| Function | Module name + UpperCamelCase parts | `Rcc_Init()`, `Gpio_Set_PinStateActive()` |
+| C++ method, function in a namespace | UpperCamelCase parts without module name | `Get_Stats()`, `Task()` |
+| C++ private / protected class member | lowerCamelCase | `txQueue` |
 | Macro / Define | UPPER_CASE_WITH_UNDERSCORES | `MAX_BUFFER_SIZE` |
-| Constant | UpperCamelCase | `PiValue` |
-| Struct name | UpperCamelCase | `DeviceInfo_t` |
-| Struct member | lowerCamelCase | `deviceId` |
-| Enum value | UPPER_CASE | `STATE_IDLE` |
+| Constant | module prefix + UpperCamelCase | `rcc_SystemTimeoutMs` |
+| Struct name | module prefix + UpperCamelCase + `_t` | `sensor_DeviceInfo_t` |
+| Struct member | UpperCamelCase | `DeviceId` |
+| Enum value | UPPER_CASE with module name | `GPIO_PIN_LEVEL_LOW` |
 | File name | UpperCamelCase + underscore | `Gpio_Handler.c` |

@@ -153,14 +153,16 @@ function(RootRepoHandler_Prepare OFFLINE_MODE_STATE_ARG
                 message(WARNING "Git fetch failed:\n${FETCH_OUT}\n${FETCH_ERR}")
             endif()
                             
-            execute_process(COMMAND git pull --no-recurse-submodules origin
+            # The fetched commit is shallow (no parents), a merge (git pull) refuses it as an unrelated history -
+            # the clone is moved to the fetched commit
+            execute_process(COMMAND git reset --hard @{upstream}
                             WORKING_DIRECTORY "${ROOT_REPO_PATH_ARG}"
                             RESULT_VARIABLE PULL_RES
                             OUTPUT_VARIABLE PULL_OUT
                             ERROR_VARIABLE PULL_ERR)
 
             if(NOT PULL_RES EQUAL 0)
-                message(WARNING "Git pull failed:\n${PULL_OUT}\n${PULL_ERR}")
+                message(WARNING "Git reset to the fetched commit failed:\n${PULL_OUT}\n${PULL_ERR}")
             endif()
                             
             RootRepoHandler_UpdateSubmodules(${ROOT_REPO_PATH_ARG})

@@ -77,6 +77,13 @@ if(NOT COV_FILTER AND DEFINED ENV{COV_FILTER})
     set(COV_FILTER "$ENV{COV_FILTER}")
 endif()
 
+if(NOT COV_TEST_SET AND DEFINED ENV{COV_TEST_SET})
+    set(COV_TEST_SET "$ENV{COV_TEST_SET}")
+endif()
+
+set(COV_TEST_SET_FILES "")
+coverageSummary_ResolveTestSet(COV_TEST_SET_FILES "${COV_TEST_SET}" "${COV_TEST_SET_MAP}")
+
 #============================= Coverage data check ============================#
 
 # Data of the executed tests - a report without them would show 0 % and hide that
@@ -177,7 +184,7 @@ endif()
 
 #================================== Summary ===================================#
 
-coverageSummary_Print(COV_LINES_PERCENT "${COV_OUT_DIR}/coverage-summary.json" "${COV_GROUP}" "${COV_FILTER}" "${COV_TITLE}")
+coverageSummary_Print(COV_LINES_PERCENT "${COV_OUT_DIR}/coverage-summary.json" "${COV_GROUP}" "${COV_FILTER}" "${COV_TITLE}" "${COV_TEST_SET_FILES}")
 
 message(STATUS "Coverage report: ${COV_OUT_DIR}/index.html")
 message(STATUS "Cobertura XML:   ${COV_OUT_DIR}/Cobertura.xml")

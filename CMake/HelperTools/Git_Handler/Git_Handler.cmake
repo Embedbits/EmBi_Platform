@@ -684,6 +684,28 @@ function(GitHandler_SubmoduleInit IN_REPO_URL IN_TARGET_PATH IN_ACTIVE_STATE OUT
 
     endif()
 
+    # --------------------------------------------------------------
+    # `git submodule add` refuses any existing folder of the target path
+    # ("already exists and is not a valid git repo"). A folder without a
+    # file (the empty folder of a gitlink of the project that is not
+    # initialized, empty folders left by a removed submodule) is removed
+    # first; a folder with a file is kept - the add below fails and warns.
+    # --------------------------------------------------------------
+    if(IS_DIRECTORY "${PROJECT_ROOT_PATH}/${IN_TARGET_PATH}")
+
+        file(GLOB_RECURSE TARGET_FILES LIST_DIRECTORIES false "${PROJECT_ROOT_PATH}/${IN_TARGET_PATH}/*")
+
+        if(TARGET_FILES)
+            # Folder with files - kept
+        else()
+            file(REMOVE_RECURSE "${PROJECT_ROOT_PATH}/${IN_TARGET_PATH}")
+            message(STATUS "Folder '${IN_TARGET_PATH}' without files removed before the submodule is added.")
+        endif()
+
+    else()
+        # No folder of the submodule
+    endif()
+
     execute_process(COMMAND git submodule add ${ADD_FORCE_ARG} ${IN_REPO_URL} ${IN_TARGET_PATH}
                     WORKING_DIRECTORY "${PROJECT_ROOT_PATH}"
                     RESULT_VARIABLE ADD_RESULT
@@ -958,8 +980,11 @@ function(GitHandler_SwitchBranch IN_TARGET_PATH IN_COMMIT_ID)
     message(DEBUG "  IN_TARGET_PATH: ${IN_TARGET_PATH}")
     message(DEBUG "  IN_COMMIT_ID: ${IN_COMMIT_ID}")
 
-    # 1. Fetch the commit (only one)
-    execute_process(COMMAND git fetch origin ${IN_COMMIT_ID}
+    # 1. Fetch the commit (only one). Not into the submodules - every submodule
+    #    is switched by its own call; the caches of Bsp and Mcal do not clone
+    #    their submodules, a recursive fetch fails there (Could not access
+    #    submodule) and the checkout below would be skipped.
+    execute_process(COMMAND git fetch --no-recurse-submodules origin ${IN_COMMIT_ID}
                     WORKING_DIRECTORY "${IN_TARGET_PATH}"
                     RESULT_VARIABLE FETCH_RESULT
                     OUTPUT_QUIET

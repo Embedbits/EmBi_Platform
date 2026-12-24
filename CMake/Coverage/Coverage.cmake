@@ -163,6 +163,7 @@ function(Coverage_Add_Targets)
                 "-DCOV_SEARCH_DIRS=${COV_SEARCH_DIRS}"
                 "-DCOV_EXCLUDES=${COV_EXCLUDES}"
                 "-DCOV_OUT_DIR=${COV_OUTPUT_DIR}"
+                "-DCOV_TEST_SET_MAP=${CMAKE_BINARY_DIR}/UnitTest_Coverage_SourceMap.cmake"
                 "-DCOV_TITLE=${COV_TITLE}"
                 "-DCOV_MIN_LINES=${COV_MIN_LINES}"
                 "-DCOV_RELATIVE=${COV_RELATIVE}"
@@ -175,6 +176,7 @@ function(Coverage_Add_Targets)
     add_custom_target(${COV_PREFIX}_CoverageSummary
         COMMAND "${CMAKE_COMMAND}"
                 "-DCOV_SUMMARY_FILE=${COV_OUTPUT_DIR}/coverage-summary.json"
+                "-DCOV_TEST_SET_MAP=${CMAKE_BINARY_DIR}/UnitTest_Coverage_SourceMap.cmake"
                 "-DCOV_TITLE=${COV_TITLE}"
                 "-DCOV_MIN_LINES=${COV_MIN_LINES}"
                 -P "${COVERAGE_SCRIPTS_DIR}/Coverage_Summary.cmake"

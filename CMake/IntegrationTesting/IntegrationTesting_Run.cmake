@@ -110,7 +110,8 @@ set(IT_POLL_PERIOD                      "0.5")
 # session halts the core, a killed one does not) and writes the command NEXT, the firmware resets after the end of
 # that probe session and the host starts the next probe trace. After the probe sessions of the session start and of
 # an abort the host writes the command NEXT too (IntegrationTesting.c, integrationTesting_WaitHostNext). Environment
-# variable INTEGRATION_TEST_POLL=read selects the former polling by probe-rs read.
+# variable INTEGRATION_TEST_POLL=read selects the former polling by probe-rs read, a firmware with the symbol
+# integrationTesting_CoreNoHaltDetection (ARMv6-M, AB#2607) is always polled by probe-rs read.
 set(IT_STATE_START_TRACE_VALUE          "0x54524345")
 set(IT_TRACE_POLL_PERIOD                "0.1")
 set(IT_TRACE_RECORD_SIZE                8)
@@ -603,6 +604,10 @@ if(NOT NM_RESULT EQUAL 0 OR NOT CMAKE_MATCH_1)
 endif()
 
 math(EXPR MAILBOX_ADDRESS "0x${CMAKE_MATCH_1}")
+
+# Core without detection of a halt by the probe (ARMv6-M, ItCore/IntegrationTesting_CoreArmv6m.c) - no probe trace
+string(REGEX MATCH "[0-9A-Fa-f]+ [RrDd] integrationTesting_CoreNoHaltDetection" CORE_NO_HALT_DETECTION "${NM_OUTPUT}")
+
 math(EXPR OUTPUT_ADDRESS  "${MAILBOX_ADDRESS} + ${IT_MAILBOX_HEADER_SIZE}")
 math(EXPR COMMAND_ADDRESS "${MAILBOX_ADDRESS} + ${IT_WORD_COMMAND} * 4" OUTPUT_FORMAT HEXADECIMAL)
 math(EXPR SESSION_ADDRESS "${MAILBOX_ADDRESS} + ${IT_WORD_SESSION} * 4" OUTPUT_FORMAT HEXADECIMAL)
@@ -680,7 +685,12 @@ if(DOWNLOAD_RESULT EQUAL 0)
     endif()
 endif()
 
-if("$ENV{INTEGRATION_TEST_POLL}" STREQUAL "read")
+if(CORE_NO_HALT_DETECTION)
+    message(STATUS "Core without detection of a halt by the probe - polling by probe-rs read")
+endif()
+
+if("$ENV{INTEGRATION_TEST_POLL}" STREQUAL "read" OR
+   CORE_NO_HALT_DETECTION)
     set(IT_POLL_TRACE FALSE)
     set(IT_START_STATE ${IT_STATE_START_VALUE})
 else()

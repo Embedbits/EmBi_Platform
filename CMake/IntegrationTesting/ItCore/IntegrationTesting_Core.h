@@ -9,6 +9,8 @@
  * the test cases (IntegrationTesting.c). Their detection depends on the core, one handler per core is compiled
  * (by the predefined macro of the architecture of the compiler):
  *
+ *  - IntegrationTesting_CoreArmv6m.c - Cortex-M0, Cortex-M0+: the debug registers are accessible only by the
+ *    debugger, a halt is not detectable - the firmware marks it for the host, the host polls by probe-rs read
  *  - IntegrationTesting_CoreArmv7m.c - Cortex-M4, Cortex-M7: the probe halts the core on the attach and on the end
  *    of a probe session, detected by the sticky flag DFSR.HALTED
  *  - IntegrationTesting_CoreArmv8m.c - Cortex-M33: the same halts, DFSR.HALTED stays cleared (STM32H533) - detected

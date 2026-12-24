@@ -82,6 +82,10 @@ CMake/
  ├── ArtifactsManager           # Artifactory management functionality
  |    ├── Artifacts.cmake       # Artifacts manager CMake script
  |    └── README.md             # Artifacts manager module description and usage informations
+ ├── CodingStyle                # Check of the coding rules by clang-tidy (Debug warnings, Release errors)
+ |    ├── CodingStyle.cmake     # Switches clang-tidy on for the targets, third-party code switches it off
+ |    ├── ClangTidy.yaml        # Rules of clang-tidy
+ |    └── README.md             # What is checked, rules, requirements
  ├── HelperTools                # Project initialization and support functionality
  |    ├── Scripts               # Location of CMake scripts
  |    ├── Templates             # Location of templates used by CMake scripts

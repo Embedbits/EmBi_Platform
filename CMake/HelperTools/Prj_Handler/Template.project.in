@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
+@CUBEIDE_MARK@
 <projectDescription>
-	<name>@PROJECT_NAME@</name>
+	<name>@CUBEIDE_PROJECT_NAME@</name>
 	<comment></comment>
 	<projects>
 	</projects>
@@ -29,6 +30,7 @@
 		<nature>org.eclipse.cdt.managedbuilder.core.ScannerConfigNature</nature>
 		<nature>com.st.stm32cube.ide.cmake.CmakeConfigProjectNature</nature>
 		<nature>com.st.stm32cube.ide.mcu.MCUEndUserDisabledTrustZoneProjectNature</nature>
+		<nature>com.st.stm32cube.ide.mcu.MCUProjectNature</nature>
 	</natures>
 	<linkedResources>
 		<link>
@@ -39,7 +41,12 @@
 		<link>
 			<name>Bsp</name>
 			<type>2</type>
-			<locationURI>PROJECT_ROOT/Bsp</locationURI>
+			<locationURI>PLATFORM_ROOT/Bsp</locationURI>
+		</link>
+		<link>
+			<name>Build</name>
+			<type>2</type>
+			<locationURI>PROJECT_ROOT/Build</locationURI>
 		</link>
 		<link>
 			<name>Middlewares</name>
@@ -49,13 +56,17 @@
 		<link>
 			<name>EmBi_Platform</name>
 			<type>2</type>
-			<locationURI>PROJECT_ROOT/EmBi_Platform</locationURI>
+			<locationURI>PLATFORM_ROOT/EmBi_Platform</locationURI>
 		</link>
 	</linkedResources>
 	<variableList>
 		<variable>
 			<name>PROJECT_ROOT</name>
 			<value>$%7BPARENT-1-PROJECT_LOC%7D</value>
+		</variable>
+		<variable>
+			<name>PLATFORM_ROOT</name>
+			<value>$%7BPARENT-@CUBEIDE_PLATFORM_LEVEL@-PROJECT_LOC%7D</value>
 		</variable>
 	</variableList>
 </projectDescription>

@@ -448,7 +448,8 @@ function(IntegrationTesting_DetectBoards PROJECT_DIR MCU_PRESETS_FILE OVERRIDE_F
 
     # Boards of the fixtures - a probe configured with its board ("board" of the fixture of the probe, eg. a
     # variant STM32H503xB_Eeprom of another wiring): the preset of the board in the boards file of the project,
-    # otherwise the preset of the MCU identified on the probe
+    # otherwise the preset of the MCU of the board name when it is one of the MCUs identified on the probe (MCUs
+    # of one ID, eg. STM32H523xE / STM32H533xE), otherwise the preset of the MCU identified on the probe
     set(PROBE_IDX 0)
     foreach(PROBE IN LISTS PROBES)
 
@@ -462,7 +463,10 @@ function(IntegrationTesting_DetectBoards PROJECT_DIR MCU_PRESETS_FILE OVERRIDE_F
             string(JSON FIX_PRESET ERROR_VARIABLE FIX_PRESET_ERROR GET "${OVERRIDE_CONTENT}" ${PRESET_PATH})
 
             if(FIX_PRESET_ERROR AND
-               PROBE_${PROBE_IDX}_MCUS)
+               "${FIX_BOARD}" IN_LIST PROBE_${PROBE_IDX}_MCUS)
+                set(FIX_PRESET "${FIX_BOARD}_IntegrationTest")
+            elseif(FIX_PRESET_ERROR AND
+                   PROBE_${PROBE_IDX}_MCUS)
                 IntegrationTesting_SelectCandidate(FIX_MCU "${IT_PROBE_RS}" "${PROBE_${PROBE_IDX}_MCUS}")
                 set(FIX_PRESET "${FIX_MCU}_IntegrationTest")
             elseif(FIX_PRESET_ERROR)

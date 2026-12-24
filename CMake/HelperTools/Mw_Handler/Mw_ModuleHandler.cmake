@@ -21,23 +21,40 @@
 #                              Never edited by hand - anything written
 #                              here is lost on the next version switch.
 #
-#   Middlewares/<Name>App/     A project-side handler/wrapper module,
+#   Middlewares/<Name>_Prj/    A project-side handler/wrapper module,
 #                              scaffolded once (via the same ModuleInit
 #                              used by Setup.bat/sh's "Create module"
 #                              option 1 - see SwModule_Handler/ModuleInit.cmake)
 #                              and never overwritten afterwards - this
 #                              is where the user's own glue/port code
 #                              and configuration for the component goes.
-#                              Suffixed with MW_APP_SUFFIX ("App") so the
+#                              Suffixed with MW_PRJ_SUFFIX ("_Prj") so the
 #                              folder, its files and its CMake library
-#                              (<Name>App_Lib) never collide with the
+#                              (<Name>_Prj_Lib) never collide with the
 #                              vendored component's own names.
+#                              Only for a component WITHOUT its own handler
+#                              module template - see below.
+#
+# A project configured by an older version of this script has the handler
+# module Middlewares/<Name>App (MW_OLD_PRJ_SUFFIX). It is kept and used under
+# its name, <Name>_Prj is not created next to it.
+#
+# A component with its own handler module template (the folder Template/Prj at
+# the checked-out version, MW_HANDLER_TEMPLATE_DIRS - e.g. Log, CRSF) knows
+# which files its handler module needs and where: its own CMakeLists.txt
+# creates the handler module Middlewares/<Name>_Prj and its Hal
+# Bsp/Hal/<Name>_Hal (from Template/Hal) and adds them to the build itself. No
+# handler folder is scaffolded here and no line is written into
+# Middlewares.cmake for it, unless its handler module contains CoreBuild.cmake
+# (see below). A component of the older structure has the template in the
+# folder Example/ and creates Middlewares/<Name>App (e.g. ModBus, ThreadX,
+# NetXDuo).
 #
 # Both are wired into the build:
 #
-#   Middlewares/Middlewares.cmake    add_subdirectory() per handler folder
-#                                    (Middlewares/<Name>App) plus exactly one
-#                                    add_subdirectory() for Core/.
+#   Middlewares/Middlewares.cmake    add_subdirectory() per scaffolded handler
+#                                    folder (Middlewares/<Name>_Prj) plus
+#                                    exactly one add_subdirectory() for Core/.
 #
 #   Middlewares/Core/CMakeLists.txt  Regenerated from scratch on every
 #                                    configuration/update run (same idea as
@@ -51,11 +68,13 @@
 #
 # A vendored component whose own CMakeLists.txt cannot be used (it needs an
 # RTOS port, builds every part of the component, ...) is built by its handler
-# module: the file Middlewares/<Name>App/CoreBuild.cmake (created by the user,
-# never overwritten) defines the sources, options and libraries of the
+# module: the file CoreBuild.cmake in the folder of the handler module (created
+# by the user or copied from the template of the component, e.g. ThreadX,
+# NetXDuo; never overwritten) defines the sources, options and libraries of the
 # component and is included by the CMakeLists.txt of the handler module.
 # Core/CMakeLists.txt lists such a component as a comment only (the CMake
-# file of the component is not added).
+# file of the component is not added) and Middlewares.cmake adds the handler
+# module.
 #
 # User can execute configuration of a Middlewares module through this CMake
 # script.
@@ -102,11 +121,21 @@ set(MW_REL_PATH "Middlewares")
 set(MW_CORE_REL_PATH "${MW_REL_PATH}/Core")
 
 # Suffix appended to a component name to form its project-side handler
-# module name (folder, files, CMake library) - e.g. "ModBus" -> "ModBusApp".
-set(MW_APP_SUFFIX "App")
+# module name (folder, files, CMake library) - e.g. "USBX" -> "USBX_Prj".
+set(MW_PRJ_SUFFIX "_Prj")
+
+# Suffix of the handler modules created by older versions of this script - e.g.
+# "USBXApp" (an existing handler module is never renamed).
+set(MW_OLD_PRJ_SUFFIX "App")
+
+# Folders of a component holding its own handler module template (Example - the
+# older structure). A component which contains one of them creates and wires its
+# handler module itself (see the header of this file), so no handler folder is
+# scaffolded for it.
+set(MW_HANDLER_TEMPLATE_DIRS "Template/Prj" "Example")
 
 # Name of the file of a handler module which builds its vendored component
-# itself (see the header of this file) - e.g. Middlewares/USBXApp/CoreBuild.cmake.
+# itself (see the header of this file) - e.g. Middlewares/USBX_Prj/CoreBuild.cmake.
 set(MW_CORE_BUILD_FILE "CoreBuild.cmake")
 
 # Middlewares (MW) catalog cache path - a clone of the MW_REPO_URL catalog
@@ -412,15 +441,40 @@ endfunction()
 
 
 # ------------------------------------------------------------------------------
+# Function: Mw_ModuleHandler_GetHandlerName
+# Description:
+#   Returns the name of the project-side handler module of a middleware
+#   component: <Name>_Prj, or <Name>App if the project has only the handler
+#   module of an older version of this script.
+#
+# IN_MODULE_NAME    [in]: Middleware component name (e.g. "FreeRTOS").
+# OUT_HANDLER_NAME [out]: Name of the handler module (folder, files, library).
+# ------------------------------------------------------------------------------
+function(Mw_ModuleHandler_GetHandlerName IN_MODULE_NAME OUT_HANDLER_NAME)
+
+    set(HANDLER_NAME     "${IN_MODULE_NAME}${MW_PRJ_SUFFIX}")
+    set(OLD_HANDLER_NAME "${IN_MODULE_NAME}${MW_OLD_PRJ_SUFFIX}")
+
+    if(NOT IS_DIRECTORY "${PROJECT_ROOT_PATH}/${MW_REL_PATH}/${HANDLER_NAME}" AND
+       IS_DIRECTORY     "${PROJECT_ROOT_PATH}/${MW_REL_PATH}/${OLD_HANDLER_NAME}")
+        set(HANDLER_NAME "${OLD_HANDLER_NAME}")
+    endif()
+
+    set(${OUT_HANDLER_NAME} "${HANDLER_NAME}" PARENT_SCOPE)
+
+endfunction()
+
+
+# ------------------------------------------------------------------------------
 # Function: Mw_ModuleHandler_HandlerFolderInit
 # Description:
-#   Scaffolds the project-side handler folder Middlewares/<Name>App/ for a
+#   Scaffolds the project-side handler folder Middlewares/<Name>_Prj/ for a
 #   middleware component by reusing ModuleInit (SwModule_Handler/ModuleInit.cmake -
 #   the exact same generator behind Setup.bat/sh's "Create module" option 1),
 #   rather than a Mw-specific template. This produces the standard module
-#   shape - <Name>App.c, <Name>App.h, <Name>App_Port.h, <Name>App_Types.h,
-#   CMakeLists.txt (library <Name>App_Lib) - directly under
-#   Middlewares/<Name>App/. MW_APP_SUFFIX keeps the handler module's names
+#   shape - <Name>_Prj.c, <Name>_Prj.h, <Name>_Prj_Port.h, <Name>_Prj_Types.h,
+#   CMakeLists.txt (library <Name>_Prj_Lib) - directly under
+#   Middlewares/<Name>_Prj/. MW_PRJ_SUFFIX keeps the handler module's names
 #   distinct from the vendored component in Core/<Name>.
 #
 #   ModuleInit only ever creates a file that does not already exist, so this
@@ -428,11 +482,12 @@ endfunction()
 #   existing handler file (the user's own port layer, configuration, glue)
 #   is never overwritten by a later re-configuration or version switch.
 #
-# IN_MODULE_NAME [in]: Middleware component name (e.g. "FreeRTOS").
+# IN_HANDLER_NAME [in]: Name of the handler module (see
+#                       Mw_ModuleHandler_GetHandlerName).
 # ------------------------------------------------------------------------------
-function(Mw_ModuleHandler_HandlerFolderInit IN_MODULE_NAME)
+function(Mw_ModuleHandler_HandlerFolderInit IN_HANDLER_NAME)
 
-    ModuleInit("${MW_REL_PATH}" "${IN_MODULE_NAME}${MW_APP_SUFFIX}")
+    ModuleInit("${MW_REL_PATH}" "${IN_HANDLER_NAME}")
 
 endfunction()
 
@@ -451,6 +506,10 @@ endfunction()
 #   on a folder without one is a hard configure error. Such a component is
 #   written as a commented-out line instead (with a note), and a WARNING is
 #   printed, so the user sees it and the project still configures.
+#
+#   A component built by its handler module (CoreBuild.cmake in the folder of
+#   the handler module) is written as a comment too and its handler module is
+#   added to Middlewares/Middlewares.cmake, unless it is already there.
 #
 #   Also removes any legacy per-component "Core/<Name>" entry from
 #   Middlewares/Middlewares.cmake (written by older versions of this script),
@@ -491,11 +550,17 @@ function(Mw_ModuleHandler_CoreCMakeListsGenerate)
         # defines the sources, options and library of the component. The
         # CMakeLists.txt of the component is not used (e.g. it requires an RTOS
         # port or builds every part of the component).
-        set(HANDLER_BUILD_PATH "${PROJECT_ROOT_PATH}/${MW_REL_PATH}/${CHILD_NAME}${MW_APP_SUFFIX}/${MW_CORE_BUILD_FILE}")
+        Mw_ModuleHandler_GetHandlerName("${CHILD_NAME}" HANDLER_NAME)
+
+        set(HANDLER_BUILD_PATH "${PROJECT_ROOT_PATH}/${MW_REL_PATH}/${HANDLER_NAME}/${MW_CORE_BUILD_FILE}")
 
         if(EXISTS "${HANDLER_BUILD_PATH}")
-            string(APPEND CONTENT "# ${CHILD_NAME} is built by its handler module (${CHILD_NAME}${MW_APP_SUFFIX}/${MW_CORE_BUILD_FILE}) - the CMakeLists.txt of the component is not used\n")
+            string(APPEND CONTENT "# ${CHILD_NAME} is built by its handler module (${HANDLER_NAME}/${MW_CORE_BUILD_FILE}) - the CMakeLists.txt of the component is not used\n")
             math(EXPR HANDLER_BUILT_COUNT "${HANDLER_BUILT_COUNT} + 1")
+
+            # The CMakeLists.txt of the component, which adds the handler module
+            # created from its template, is not used - Middlewares.cmake adds it
+            Mw_ModuleHandler_UpdateCMakeLists("${HANDLER_NAME}")
             continue()
         endif()
 
@@ -555,9 +620,13 @@ endfunction()
 #      resolved version (every time - this is also how an already-added
 #      component's version is CHANGED: run this again with a different
 #      IN_VERSION_ID).
-#   4. The project-side handler folder Middlewares/<Name>App is scaffolded
-#      (first time only, never overwritten afterwards).
-#   5. The handler folder and Core/ are wired into
+#   4. The project-side handler folder Middlewares/<Name>_Prj is scaffolded
+#      (first time only, never overwritten afterwards; an existing
+#      Middlewares/<Name>App of an older version is used instead) - only if the
+#      checked-out version of the component has no handler module template
+#      (MW_HANDLER_TEMPLATE_DIRS). A component with the template creates and
+#      wires its handler module itself.
+#   5. The scaffolded handler folder and Core/ are wired into
 #      Middlewares/Middlewares.cmake, and Middlewares/Core/CMakeLists.txt
 #      is regenerated (see Mw_ModuleHandler_CoreCMakeListsGenerate).
 #
@@ -612,11 +681,33 @@ function(Mw_ModuleHandler_Config IN_MODULE_ID IN_VERSION_ID)
 
     # ------------------------------------------------------
     # Scaffold the project-side handler folder and wire both
-    # folders into the build.
+    # folders into the build. A component with its own
+    # handler module template creates and wires its handler
+    # module itself (its CMakeLists.txt).
     # ------------------------------------------------------
-    Mw_ModuleHandler_HandlerFolderInit(${SUB_NAME})
+    set(TEMPLATE_DIR "")
 
-    Mw_ModuleHandler_UpdateCMakeLists("${SUB_NAME}${MW_APP_SUFFIX}")
+    foreach(DIR IN LISTS MW_HANDLER_TEMPLATE_DIRS)
+        if(IS_DIRECTORY "${LOCAL_SUB_PATH}/${DIR}")
+            set(TEMPLATE_DIR "${DIR}")
+            break()
+        endif()
+    endforeach()
+
+    if(TEMPLATE_DIR)
+
+        message(STATUS "'${SUB_NAME}' provides its own handler module template (${TEMPLATE_DIR}/) - "
+                       "the component creates and wires its handler module itself.")
+
+    else()
+
+        Mw_ModuleHandler_GetHandlerName("${SUB_NAME}" HANDLER_NAME)
+
+        Mw_ModuleHandler_HandlerFolderInit("${HANDLER_NAME}")
+
+        Mw_ModuleHandler_UpdateCMakeLists("${HANDLER_NAME}")
+
+    endif()
 
     Mw_ModuleHandler_CoreCMakeListsGenerate()
 

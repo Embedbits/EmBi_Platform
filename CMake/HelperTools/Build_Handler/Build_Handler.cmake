@@ -75,6 +75,10 @@ set(BUILD_HANDLER_PRESET_TYPES  "Debug;Release;UnitTest;IntegrationTest")
 # Labels of the frameworks (not test sets)
 set(BUILD_HANDLER_FW_LABELS     "unit;integration")
 
+# Frame and separator of the banners (Build_Handler_Banner)
+set(BUILD_HANDLER_FRAME         "=====================================")
+set(BUILD_HANDLER_SEPARATOR     "-------------------------------------")
+
 # Integration tests on all connected boards
 get_filename_component(BUILD_HANDLER_IT_ALL_BOARDS "${CMAKE_CURRENT_LIST_DIR}/../../IntegrationTesting/IntegrationTesting_AllBoards.cmake" REALPATH)
 get_filename_component(BUILD_HANDLER_IT_DETECT "${CMAKE_CURRENT_LIST_DIR}/../../IntegrationTesting/IntegrationTesting_Detect.cmake" REALPATH)
@@ -319,6 +323,76 @@ endfunction()
 
 
 # ------------------------------------------------------------------------------
+# Function: Build_Handler_Print
+# Description: Prints a text on the standard output in a color (cmake -E cmake_echo_color) - message() writes to the
+#              standard error output, which consoles show as errors (STM32CubeIDE in red). The color is shown by a
+#              console of Windows and a terminal, by a pipe (console of STM32CubeIDE) with CLICOLOR_FORCE=1.
+#
+# IN_COLOR [in]: Color of cmake_echo_color (green - steps and success, red - failure, yellow - skipped).
+# IN_TEXT  [in]: Text (more lines separated by new lines).
+# ------------------------------------------------------------------------------
+function(Build_Handler_Print IN_COLOR IN_TEXT)
+
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E cmake_echo_color --${IN_COLOR} "${IN_TEXT}")
+endfunction()
+
+
+# ------------------------------------------------------------------------------
+# Function: Build_Handler_Banner
+# Description: Prints a banner - lines between two frames, green (Build_Handler_Print).
+#
+# ARGN [in]: Lines.
+# ------------------------------------------------------------------------------
+function(Build_Handler_Banner)
+
+    list(JOIN ARGN "\n" LINES)
+    Build_Handler_Print(green "${BUILD_HANDLER_FRAME}\n${LINES}\n${BUILD_HANDLER_FRAME}")
+endfunction()
+
+
+# ------------------------------------------------------------------------------
+# Function: Build_Handler_Configure
+# Description: Configures the preset (without CMake cache if BUILD_CLEAN).
+#
+# IN_PRESET [in]: Configure preset.
+# ARGN      [in]: Additional configuration arguments.
+# ------------------------------------------------------------------------------
+function(Build_Handler_Configure IN_PRESET)
+
+    set(FRESH_ARG "")
+
+    if(BUILD_CLEAN)
+        set(FRESH_ARG --fresh)
+    endif()
+
+    list(JOIN ARGN " " ARGS_TEXT)
+    Build_Handler_Banner("Configuration: ${IN_PRESET} ${FRESH_ARG} ${ARGS_TEXT}")
+    Build_Handler_Execute("Configuration of ${IN_PRESET}" "${CMAKE_COMMAND}" --preset ${IN_PRESET} ${FRESH_ARG} ${ARGN})
+endfunction()
+
+
+# ------------------------------------------------------------------------------
+# Function: Build_Handler_BuildPreset
+# Description: Builds the configured preset (clean build if BUILD_CLEAN).
+#
+# IN_PRESET [in]: Build preset.
+# ARGN      [in]: Additional build arguments (eg. --target <target>).
+# ------------------------------------------------------------------------------
+function(Build_Handler_BuildPreset IN_PRESET)
+
+    set(CLEAN_ARG "")
+
+    if(BUILD_CLEAN)
+        set(CLEAN_ARG --clean-first)
+    endif()
+
+    list(JOIN ARGN " " ARGS_TEXT)
+    Build_Handler_Banner("Build: ${IN_PRESET} ${CLEAN_ARG} ${ARGS_TEXT}")
+    Build_Handler_Execute("Build of ${IN_PRESET}" "${CMAKE_COMMAND}" --build --preset ${IN_PRESET} ${CLEAN_ARG} ${ARGN})
+endfunction()
+
+
+# ------------------------------------------------------------------------------
 # Function: Build_Handler_ConfigureAndBuild
 # Description: Configures and builds the preset (clean build if BUILD_CLEAN).
 #
@@ -327,23 +401,8 @@ endfunction()
 # ------------------------------------------------------------------------------
 function(Build_Handler_ConfigureAndBuild IN_PRESET)
 
-    set(FRESH_ARG "")
-    set(CLEAN_ARG "")
-
-    if(BUILD_CLEAN)
-        set(FRESH_ARG --fresh)
-        set(CLEAN_ARG --clean-first)
-    endif()
-
-    message("=====================================")
-    message("Configuration: ${IN_PRESET} ${FRESH_ARG} ${ARGN}")
-    message("=====================================")
-    Build_Handler_Execute("Configuration of ${IN_PRESET}" "${CMAKE_COMMAND}" --preset ${IN_PRESET} ${FRESH_ARG} ${ARGN})
-
-    message("=====================================")
-    message("Build: ${IN_PRESET} ${CLEAN_ARG}")
-    message("=====================================")
-    Build_Handler_Execute("Build of ${IN_PRESET}" "${CMAKE_COMMAND}" --build --preset ${IN_PRESET} ${CLEAN_ARG})
+    Build_Handler_Configure(${IN_PRESET} ${ARGN})
+    Build_Handler_BuildPreset(${IN_PRESET})
 endfunction()
 
 
@@ -499,9 +558,7 @@ function(Build_Handler_ConfigureAllBoards OUT_TEST_SETS)
 
     foreach(BOARD PRESET IN ZIP_LISTS BOARD_LIST PRESET_LIST)
 
-        message("=====================================")
-        message("Configuration: ${PRESET} (${BOARD})")
-        message("=====================================")
+        Build_Handler_Banner("Configuration: ${PRESET} (${BOARD})")
         Build_Handler_Execute("Configuration of ${PRESET} (${BOARD})"
                               "${CMAKE_COMMAND}" --preset ${PRESET} -DINTEGRATION_TEST_BOARD=${BOARD}
                               -DINTEGRATION_TEST_BOARDS_FILE=${BUILD_HANDLER_BOARDS_FILE})
@@ -625,34 +682,42 @@ function(Build_Handler_PrintResults IN_JUNIT_FILE IN_TITLE)
 
     endforeach()
 
-    message("")
-    message("=====================================")
-    message("Test results: ${IN_TITLE}")
-    message("=====================================")
+    Build_Handler_Print(green "\n${BUILD_HANDLER_FRAME}\nTest results: ${IN_TITLE}\n${BUILD_HANDLER_FRAME}")
 
     foreach(TEST_SET IN LISTS SETS)
 
         if(SET_${TEST_SET}_FAIL GREATER 0)
             set(SET_STATE "FAILED")
+            set(SET_COLOR red)
         else()
             set(SET_STATE "PASSED")
+            set(SET_COLOR green)
         endif()
 
-        message("${SET_STATE}  ${TEST_SET}: passed ${SET_${TEST_SET}_PASS}, failed ${SET_${TEST_SET}_FAIL}, skipped ${SET_${TEST_SET}_SKIP}")
+        Build_Handler_Print(${SET_COLOR} "${SET_STATE}  ${TEST_SET}: passed ${SET_${TEST_SET}_PASS}, failed ${SET_${TEST_SET}_FAIL}, skipped ${SET_${TEST_SET}_SKIP}")
 
     endforeach()
 
     if(NOT_PASSED)
-        message("-------------------------------------")
+        Build_Handler_Print(green "${BUILD_HANDLER_SEPARATOR}")
         foreach(LINE IN LISTS NOT_PASSED)
-            message("${LINE}")
+            if("${LINE}" MATCHES "^FAIL")
+                Build_Handler_Print(red "${LINE}")
+            else()
+                Build_Handler_Print(yellow "${LINE}")
+            endif()
         endforeach()
     endif()
 
-    message("-------------------------------------")
-    message("Total: passed ${TOTAL_PASS}, failed ${TOTAL_FAIL}, skipped ${TOTAL_SKIP}")
-    message("Results: ${IN_JUNIT_FILE}")
-    message("=====================================")
+    if(TOTAL_FAIL GREATER 0)
+        set(TOTAL_COLOR red)
+    else()
+        set(TOTAL_COLOR green)
+    endif()
+
+    Build_Handler_Print(green "${BUILD_HANDLER_SEPARATOR}")
+    Build_Handler_Print(${TOTAL_COLOR} "Total: passed ${TOTAL_PASS}, failed ${TOTAL_FAIL}, skipped ${TOTAL_SKIP}")
+    Build_Handler_Print(green "Results: ${IN_JUNIT_FILE}\n${BUILD_HANDLER_FRAME}")
 endfunction()
 
 
@@ -668,29 +733,114 @@ endfunction()
 
 
 # ------------------------------------------------------------------------------
-# Function: Build_Handler_Build
-# Description: Configures and builds the project for selected MCU.
+# Function: Build_Handler_ConfigureItBuild
+# Description: Configures the integration tests of the MCU for the build without
+#              the execution: board = MCU (IT_BOARD_<MCU>), no boards file (no
+#              fixture of a detected board), no coverage. The build folder is
+#              shared with the tests of a board, whose cached settings are replaced.
 #
-# IN_MCU_ID     [in]: Numerical ID of the MCU (Build_Handler_PrintMcuList).
-# IN_BUILD_TYPE [in]: Debug or Release.
+# IN_MCU_ID  [in]:  Numerical ID of the MCU (Build_Handler_PrintMcuList).
+# OUT_PRESET [out]: Preset <MCU>_IntegrationTest.
 # ------------------------------------------------------------------------------
-function(Build_Handler_Build IN_MCU_ID IN_BUILD_TYPE)
-
-    if(NOT "${IN_BUILD_TYPE}" MATCHES "^(Debug|Release)$")
-        message(FATAL_ERROR "Required BUILD_TYPE '${IN_BUILD_TYPE}' is not correct (Debug, Release).")
-    endif()
+function(Build_Handler_ConfigureItBuild IN_MCU_ID OUT_PRESET)
 
     Build_Handler_GetMcuList(MCU_LIST)
     Build_Handler_GetListItem("${MCU_LIST}" "${IN_MCU_ID}" "MCU" MCU)
 
-    set(PRESET "${MCU}_${IN_BUILD_TYPE}")
+    set(PRESET "${MCU}_IntegrationTest")
 
-    Build_Handler_ConfigureAndBuild(${PRESET})
+    Build_Handler_Configure(${PRESET}
+                            "-DINTEGRATION_TEST_BOARD=${MCU}"
+                            "-DINTEGRATION_TEST_BOARDS_FILE="
+                            "-DINTEGRATION_TEST_COVERAGE=OFF")
 
-    message("=====================================")
-    message("Build ${PRESET} PASSED")
-    message("Output: ${BUILD_HANDLER_BUILD_DIR}/${PRESET}")
-    message("=====================================")
+    set(${OUT_PRESET} "${PRESET}" PARENT_SCOPE)
+endfunction()
+
+
+# ------------------------------------------------------------------------------
+# Function: Build_Handler_ItBuildSetList
+# Description: Configures the integration tests of the MCU (as the build without
+#              the execution) and prints their test sets - the list for the build
+#              of one test set.
+#
+# IN_MCU_ID [in]: Numerical ID of the MCU (Build_Handler_PrintMcuList).
+# ------------------------------------------------------------------------------
+function(Build_Handler_ItBuildSetList IN_MCU_ID)
+
+    Build_Handler_ConfigureItBuild("${IN_MCU_ID}" PRESET)
+    Build_Handler_GetTestSets(${PRESET} TEST_SETS)
+
+    if(NOT TEST_SETS)
+        message(FATAL_ERROR "No test set registered in ${PRESET}.")
+    endif()
+
+    message("")
+    message("Test sets of ${PRESET}:")
+    Build_Handler_PrintList("All test sets" ${TEST_SETS})
+endfunction()
+
+
+# ------------------------------------------------------------------------------
+# Function: Build_Handler_Build
+# Description: Configures and builds the project for selected MCU. IntegrationTest
+#              builds the integration test firmware of the MCU (IT_<NAME>.elf,
+#              .hex, .map) without the execution (Build_Handler_ConfigureItBuild) -
+#              all test sets or one test set.
+#
+# IN_MCU_ID     [in]: Numerical ID of the MCU (Build_Handler_PrintMcuList).
+# IN_BUILD_TYPE [in]: Debug, Release or IntegrationTest.
+# IN_TEST_ID    [in]: IntegrationTest: numerical ID of the test set
+#                     (Build_Handler_ItBuildSetList), 0 or empty = all test sets.
+# IN_TEST_SET   [in]: IntegrationTest: name of the test set (VS Code task), used
+#                     instead of IN_TEST_ID when not empty.
+# ------------------------------------------------------------------------------
+function(Build_Handler_Build IN_MCU_ID IN_BUILD_TYPE IN_TEST_ID IN_TEST_SET)
+
+    if(NOT "${IN_BUILD_TYPE}" MATCHES "^(Debug|Release|IntegrationTest)$")
+        message(FATAL_ERROR "Required BUILD_TYPE '${IN_BUILD_TYPE}' is not correct (Debug, Release, IntegrationTest).")
+    endif()
+
+    if("${IN_BUILD_TYPE}" STREQUAL "IntegrationTest")
+
+        Build_Handler_ConfigureItBuild("${IN_MCU_ID}" PRESET)
+
+        set(TEST_SET "")
+
+        # A test set by name must be registered for the MCU (the picker lists the test sets of the project)
+        if(NOT "${IN_TEST_SET}" STREQUAL "")
+            Build_Handler_GetTestSets(${PRESET} TEST_SETS)
+            Build_Handler_GetListId("${TEST_SETS}" "${IN_TEST_SET}" "test set" TEST_SET_ID)
+            set(TEST_SET "${IN_TEST_SET}")
+        elseif(NOT "${IN_TEST_ID}" STREQUAL "" AND
+               NOT "${IN_TEST_ID}" STREQUAL "0")
+            Build_Handler_GetTestSets(${PRESET} TEST_SETS)
+            Build_Handler_GetListItem("${TEST_SETS}" "${IN_TEST_ID}" "test set" TEST_SET)
+        else()
+            # All test sets
+        endif()
+
+        if("${TEST_SET}" STREQUAL "")
+            Build_Handler_BuildPreset(${PRESET})
+            set(BUILT "${PRESET}")
+        else()
+            Build_Handler_BuildPreset(${PRESET} --target IT_${TEST_SET})
+            set(BUILT "${PRESET} IT_${TEST_SET}")
+        endif()
+
+    else()
+
+        Build_Handler_GetMcuList(MCU_LIST)
+        Build_Handler_GetListItem("${MCU_LIST}" "${IN_MCU_ID}" "MCU" MCU)
+
+        set(PRESET "${MCU}_${IN_BUILD_TYPE}")
+        set(BUILT  "${PRESET}")
+
+        Build_Handler_ConfigureAndBuild(${PRESET})
+
+    endif()
+
+    Build_Handler_Banner("Build ${BUILT} PASSED" "Output: ${BUILD_HANDLER_BUILD_DIR}/${PRESET}")
 endfunction()
 
 
@@ -754,9 +904,7 @@ function(Build_Handler_BuildBoard IN_BOARD IN_BUILD_TYPE)
         set(CLEAN_ARG --clean-first)
     endif()
 
-    message("=====================================")
-    message("Configuration: ${PRESET} of board ${IN_BOARD} ${FRESH_ARG}")
-    message("=====================================")
+    Build_Handler_Banner("Configuration: ${PRESET} of board ${IN_BOARD} ${FRESH_ARG}")
     Build_Handler_Execute("Configuration of ${PRESET} of board ${IN_BOARD}"
                           "${CMAKE_COMMAND}"
                           --preset
@@ -767,15 +915,10 @@ function(Build_Handler_BuildBoard IN_BOARD IN_BUILD_TYPE)
                           "-DTARGET_BOARDS_FILE=${BUILD_HANDLER_BOARDS_FILE}"
                           ${FRESH_ARG})
 
-    message("=====================================")
-    message("Build: ${PRESET} of board ${IN_BOARD} ${CLEAN_ARG}")
-    message("=====================================")
+    Build_Handler_Banner("Build: ${PRESET} of board ${IN_BOARD} ${CLEAN_ARG}")
     Build_Handler_Execute("Build of ${PRESET} of board ${IN_BOARD}" "${CMAKE_COMMAND}" --build "${BOARD_DIR}" ${CLEAN_ARG})
 
-    message("=====================================")
-    message("Build ${PRESET} of board ${IN_BOARD} PASSED")
-    message("Output: ${BOARD_DIR}")
-    message("=====================================")
+    Build_Handler_Banner("Build ${PRESET} of board ${IN_BOARD} PASSED" "Output: ${BOARD_DIR}")
 endfunction()
 
 
@@ -801,22 +944,15 @@ function(Build_Handler_Docs IN_MCU_ID)
         set(FRESH_ARG --fresh)
     endif()
 
-    message("=====================================")
-    message("Configuration: ${PRESET} (documentation) ${FRESH_ARG}")
-    message("=====================================")
+    Build_Handler_Banner("Configuration: ${PRESET} (documentation) ${FRESH_ARG}")
     Build_Handler_Execute("Configuration of ${PRESET} documentation"
         "${CMAKE_COMMAND}" --preset ${PRESET} -B "${DOCS_DIR}" -DDOXYGEN_ENABLED=ON ${FRESH_ARG})
 
-    message("=====================================")
-    message("Documentation: ${MCU}")
-    message("=====================================")
+    Build_Handler_Banner("Documentation: ${MCU}")
     Build_Handler_Execute("Documentation generation of ${MCU}"
         "${CMAKE_COMMAND}" --build "${DOCS_DIR}" --target Doxygen)
 
-    message("=====================================")
-    message("Documentation ${MCU} PASSED")
-    message("Output: ${DOCS_DIR}/Doxygen/html/index.html")
-    message("=====================================")
+    Build_Handler_Banner("Documentation ${MCU} PASSED" "Output: ${DOCS_DIR}/Doxygen/html/index.html")
 endfunction()
 
 
@@ -902,6 +1038,32 @@ endfunction()
 
 
 # ------------------------------------------------------------------------------
+# Function: Build_Handler_TestSetList
+# Description: Prints test sets of the already built tests of the selected MCU /
+#              board (no build) - the list for the next test run.
+#
+# IN_TEST_TYPE [in]: UT or IT.
+# IN_TARGET_ID [in]: Numerical ID of the MCU / board.
+# ------------------------------------------------------------------------------
+function(Build_Handler_TestSetList IN_TEST_TYPE IN_TARGET_ID)
+
+    Build_Handler_IsAllBoards(${IN_TEST_TYPE} "${IN_TARGET_ID}" ALL_BOARDS)
+
+    if(ALL_BOARDS)
+        Build_Handler_ConfigureAllBoards(TEST_SETS)
+        set(TARGET "${BUILD_HANDLER_ALL_BOARDS_TEXT}")
+    else()
+        Build_Handler_GetTestPreset(${IN_TEST_TYPE} "${IN_TARGET_ID}" PRESET ARGS TARGET)
+        Build_Handler_GetTestSets(${PRESET} TEST_SETS)
+    endif()
+
+    message("")
+    message("Test sets of ${TARGET}:")
+    Build_Handler_PrintList("All test sets" ${TEST_SETS})
+endfunction()
+
+
+# ------------------------------------------------------------------------------
 # Function: Build_Handler_TestRun
 # Description: Executes one or all test sets of the built preset and prints
 #              summary of the results.
@@ -945,9 +1107,7 @@ function(Build_Handler_TestRun IN_TEST_TYPE IN_TARGET_ID IN_TEST_ID)
         Build_Handler_CoverageTarget(${IN_TEST_TYPE} ${PRESET} CoverageReset)
     endif()
 
-    message("=====================================")
-    message("Tests: ${PRESET} (${TARGET}), ${TEST_SET}")
-    message("=====================================")
+    Build_Handler_Banner("Tests: ${PRESET} (${TARGET}), ${TEST_SET}")
 
     execute_process(
         COMMAND           "${CMAKE_CTEST_COMMAND}" --preset ${PRESET} ${CTEST_FILTER}
@@ -962,11 +1122,16 @@ function(Build_Handler_TestRun IN_TEST_TYPE IN_TARGET_ID IN_TEST_ID)
     # no executed line)
     if(TEST_COVERAGE)
         if(NOT "${IN_TEST_ID}" STREQUAL "0")
-            set(ENV{COV_FILTER} "/${TEST_SET}/")
+            if("${IN_TEST_TYPE}" STREQUAL "UT")
+                set(ENV{COV_TEST_SET} "${TEST_SET}")
+            else()
+                set(ENV{COV_FILTER} "/${TEST_SET}/")
+            endif()
         endif()
 
         Build_Handler_CoverageTarget(${IN_TEST_TYPE} ${PRESET} Coverage)
 
+        unset(ENV{COV_TEST_SET})
         unset(ENV{COV_FILTER})
     endif()
 
@@ -992,9 +1157,7 @@ function(Build_Handler_CoverageTarget IN_TEST_TYPE IN_PRESET IN_TARGET)
 
     set(PREFIX "${BUILD_HANDLER_COVERAGE_PREFIX_${IN_TEST_TYPE}}")
 
-    message("=====================================")
-    message("Coverage: ${IN_PRESET}, ${PREFIX}_${IN_TARGET}")
-    message("=====================================")
+    Build_Handler_Banner("Coverage: ${IN_PRESET}, ${PREFIX}_${IN_TARGET}")
     Build_Handler_Execute("Coverage target ${PREFIX}_${IN_TARGET} of ${IN_PRESET}"
         "${CMAKE_COMMAND}" --build --preset ${IN_PRESET} --target ${PREFIX}_${IN_TARGET})
 
@@ -1061,9 +1224,7 @@ function(Build_Handler_TestRunAllBoards IN_TEST_ID)
         file(REMOVE ${OLD_FILES})
     endif()
 
-    message("=====================================")
-    message("Integration tests: ${BUILD_HANDLER_ALL_BOARDS_TEXT}, ${TEST_SET}")
-    message("=====================================")
+    Build_Handler_Banner("Integration tests: ${BUILD_HANDLER_ALL_BOARDS_TEXT}, ${TEST_SET}")
 
     execute_process(
         COMMAND           "${CMAKE_COMMAND}" ${BUILD_HANDLER_DETECT_ARGS} -DIT_BOARDS_FILE=${BUILD_HANDLER_BOARDS_FILE}
@@ -1184,10 +1345,13 @@ endfunction()
 #
 # cmake -DFUNCTION_ID="MCU_LIST"                                          -P Build_Handler.cmake : List MCUs of the project presets
 # cmake -DFUNCTION_ID="BUILD"       -DMCU_ID=3 -DBUILD_TYPE=Debug         -P Build_Handler.cmake : Configure and build MCU 3 (Debug / Release)
+# cmake -DFUNCTION_ID="IT_BUILD_SET_LIST" -DMCU_ID=3                      -P Build_Handler.cmake : Configure integration tests of MCU 3 (no execution), list test sets
+# cmake -DFUNCTION_ID="BUILD"       -DMCU_ID=3 -DBUILD_TYPE=IntegrationTest -DTEST_ID=2 -P Build_Handler.cmake : Build test set 2 of MCU 3 without execution (0 = all)
 # cmake -DFUNCTION_ID="DOCS"        -DMCU_ID=3                            -P Build_Handler.cmake : Generate Doxygen documentation of MCU 3 (MCU=<name> by name)
 # cmake -DFUNCTION_ID="TEST_TARGET_LIST" -DTEST_TYPE=UT                   -P Build_Handler.cmake : List MCUs (UT) or boards (IT)
 # cmake -DFUNCTION_ID="DETECT_BOARDS"                                    -P Build_Handler.cmake : Detect connected boards (IT), no numbered list
 # cmake -DFUNCTION_ID="TEST_BUILD"  -DTEST_TYPE=IT -DTARGET_ID=1          -P Build_Handler.cmake : Configure and build tests of board 1, list test sets
+# cmake -DFUNCTION_ID="TEST_SET_LIST" -DTEST_TYPE=IT -DTARGET_ID=1        -P Build_Handler.cmake : List test sets of the built tests of board 1 (no build)
 # cmake -DFUNCTION_ID="TEST_RUN"    -DTEST_TYPE=IT -DTARGET_ID=1 -DTEST_ID=0 -P Build_Handler.cmake : Execute all test sets (0) of board 1, summary
 # cmake -DFUNCTION_ID="TEST_BUILD"  -DTEST_TYPE=IT -DTARGET_ID=<boards+1>  -P Build_Handler.cmake : Configure presets of all boards, list test sets
 # cmake -DFUNCTION_ID="TEST_RUN"    -DTEST_TYPE=IT -DTARGET_ID=<boards+1> -DTEST_ID=2 -P Build_Handler.cmake : Execute test set 2 on all connected boards, summary
@@ -1196,6 +1360,7 @@ endfunction()
 #
 # Selection by name (VSCode tasks), -DBUILD_CLEAN=ON for clean build (BUILD, TEST, TEST_BUILD):
 # cmake -DFUNCTION_ID="BUILD"       -DMCU=STM32F407xG -DBUILD_TYPE=Debug  -P Build_Handler.cmake : Configure and build MCU STM32F407xG
+# cmake -DFUNCTION_ID="BUILD"       -DMCU=STM32F407xG -DBUILD_TYPE=IntegrationTest -DTEST_SET=Gpio -P Build_Handler.cmake : Build test set Gpio of the MCU, no execution (empty = all)
 # cmake -DFUNCTION_ID="BUILD"       -DBOARD=STM32H503xB -DBUILD_TYPE=Debug -P Build_Handler.cmake : Build of a board (its configuration, Build/<MCU>_Debug_<board>)
 # cmake -DFUNCTION_ID="TEST"        -DTEST_TYPE=UT -DTARGET=STM32F407xG -DTEST_SET=Gpio -P Build_Handler.cmake : Build and execute test set Gpio (empty = all)
 # cmake -DFUNCTION_ID="TEST"        -DTEST_TYPE=IT -DTARGET="All connected boards" -P Build_Handler.cmake : Detect boards, build and execute all test sets on all boards
@@ -1220,7 +1385,11 @@ if(CMAKE_SCRIPT_MODE_FILE AND
             Build_Handler_GetListId("${MCU_LIST}" "${MCU}" "MCU" MCU_ID)
         endif()
 
-        Build_Handler_Build("${MCU_ID}" "${BUILD_TYPE}")
+        Build_Handler_Build("${MCU_ID}" "${BUILD_TYPE}" "${TEST_ID}" "${TEST_SET}")
+
+    elseif("${FUNCTION_ID}" STREQUAL "IT_BUILD_SET_LIST")
+
+        Build_Handler_ItBuildSetList("${MCU_ID}")
 
     elseif("${FUNCTION_ID}" STREQUAL "DOCS")
 
@@ -1254,6 +1423,10 @@ if(CMAKE_SCRIPT_MODE_FILE AND
     elseif("${FUNCTION_ID}" STREQUAL "TEST_BUILD")
 
         Build_Handler_TestBuild("${TEST_TYPE}" "${TARGET_ID}")
+
+    elseif("${FUNCTION_ID}" STREQUAL "TEST_SET_LIST")
+
+        Build_Handler_TestSetList("${TEST_TYPE}" "${TARGET_ID}")
 
     elseif("${FUNCTION_ID}" STREQUAL "TEST_RUN")
 

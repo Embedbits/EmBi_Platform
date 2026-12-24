@@ -10,7 +10,7 @@ It automates project creation, directory setup, and BSP initialization for the s
 This module contains:
 
 - **Artifact handling utilities** – Tools for managing and processing build artifacts (e.g., downloading, versioning, verification).
-- **STM32CubeIDE project templates** – Ready-to-use project structures for STM32 microcontrollers.
+- **STM32CubeIDE project generation** – STM32CubeIDE project with the Debug / Release configurations and the debug configurations of all MCUs of the project.
 - **CMake helper scripts** – A collection of helper scripts that simplify integration with CMake-based build systems.
 - **Common utilities** – General-purpose tools that can be reused across RAL modules (e.g., hashing, path resolution, or configuration parsing).
 - **Updater** – Tool handling necessary EmBi_Platform (STM_Template) updates.
@@ -103,11 +103,13 @@ Enter version ID (numerical, 0 = Latest):
 ```
 
 After both are selected, the setup script:
-- Adds the component as a **Git submodule** under `Middlewares/ThirdParty/<Name>`, checked out at the selected version.
-- Scaffolds a project-side handler folder `Middlewares/<Name>App` (module `<Name>App`, CMake library `<Name>App_Lib` — distinct from the vendored component's names) the **first time only** — this is where your own glue/port code and configuration for the component goes; it is never overwritten by a later re-configuration.
-- Wires both folders into `Middlewares/Middlewares.cmake` via `add_subdirectory()` (the `ThirdParty/<Name>` one only if that vendored folder ships its own `CMakeLists.txt`).
+- Adds the component as a **Git submodule** under `Middlewares/Core/<Name>`, checked out at the selected version.
+- Scaffolds a project-side handler folder `Middlewares/<Name>_Prj` (module `<Name>_Prj`, CMake library `<Name>_Prj_Lib` — distinct from the vendored component's names) the **first time only** — this is where your own glue/port code and configuration for the component goes; it is never overwritten by a later re-configuration. A project with the handler folder `Middlewares/<Name>App` of an older platform version keeps it, `<Name>_Prj` is not created next to it.
+- Wires both folders into the build: `Middlewares/Middlewares.cmake` adds `Core/` and the handler folder via `add_subdirectory()`, the regenerated `Middlewares/Core/CMakeLists.txt` adds `Core/<Name>` only if that vendored folder ships its own `CMakeLists.txt`.
 
-Re-running this option for an already-added component with a different version ID switches that component's `Middlewares/ThirdParty/<Name>` checkout to the newly selected version, without touching your handler folder.
+A component with its **own templates** (folder `Template/` at the selected version, e.g. Log, CRSF) creates and wires its handler module itself: its `CMakeLists.txt` copies `Template/Prj` into `Middlewares/<Name>_Prj` and the Hal of the handler module from `Template/Hal` into `Bsp/Hal/<Name>_Hal` the first time the project is configured (never overwritten afterwards) and adds them to the build. A component of the older structure has the template of the handler module in the folder `Example/` and creates `Middlewares/<Name>App` (e.g. ModBus, ThreadX, NetXDuo). The setup script does not scaffold the handler folder and writes no line into `Middlewares.cmake` for such a component. Exception: if the handler module contains `CoreBuild.cmake` (it builds the sources of the component itself, e.g. ThreadX, NetXDuo), the next run of the setup script adds the handler module to `Middlewares.cmake` and the component to `Middlewares/Core/CMakeLists.txt` only as a comment.
+
+Re-running this option for an already-added component with a different version ID switches that component's `Middlewares/Core/<Name>` checkout to the newly selected version, without touching your handler folder.
 
 #### Option: `Update Middleware module`
 
@@ -146,7 +148,11 @@ All parameters are described in the header of the main functionality in `Updater
 
 #### Option: `Initialize STM32CubeIDE project`
 
-This option will copy STM32CubeIDE project files into the project repository (the top-level `STM32CubeIDE/` folder — see [Project Structure](#project-structure) for how this relates to the template copy shipped inside `EmBi_Platform/STM32CubeIDE`).
+This option generates the STM32CubeIDE project of the project (`STM32CubeIDE/`): configurations `<MCU>_Debug`, `<MCU>_Release` and `<MCU>_IntegrationTest` (firmware of the integration tests without execution) of all MCUs of the project presets (CMake configured by the preset of the configuration into the build folder `Build/<MCU>_<build type>` shared with VS Code, the CMake of Setup is used), MCU settings from the MCU database of the installed STM32CubeIDE, indexer settings from `compile_commands.json` and ST-LINK debug configurations of the Debug firmware of every MCU. The projects of the cores of a multi-core MCU get their STM32CubeIDE projects too. See [Project tools](CMake/HelperTools/README.md#stm32cubeide-project-initialization). The script asks for the **project name** - the name of the STM32CubeIDE project, which is also the firmware name (`set(PROJECT_NAME ...)` of the project root `CMakeLists.txt`, firmware `<name>_<build type>.elf`, as the firmware name of the VSCode project initialization). The connected boards of this machine and of the IT agents (`ItHosts.json`) are detected and every board gets a debug configuration (`<project> <board name> (<host>) Debug` in the Debug menu of STM32CubeIDE - Debug build of the board, GDB server of the IT agent over an SSH tunnel or ST-LINK of this machine).
+
+#### Option: `Detect connected boards (STM32CubeIDE debug configurations)`
+
+This option detects the connected boards again and generates the debug configurations of the boards of the STM32CubeIDE project (after a board was connected, removed or renamed). See [Project tools](CMake/HelperTools/README.md#stm32cubeide-project-initialization).
 
 #### Option: `Initialize VSCode project`
 
@@ -168,8 +174,8 @@ Typical usage includes:
    or cached artifacts used across the build system.
 2. **CMake Integration** — helper scripts for automated setup, environment
    validation, and module registration.
-3. **STM32CubeIDE Support** — project templates for generating IDE-compatible
-   configurations and testing environments.
+3. **STM32CubeIDE Support** — generated STM32CubeIDE projects (configurations of
+   all MCUs built by the CMake presets of the project, debug configurations).
 
 > **Note:**
 > The EmBi_Platform module is not required for firmware execution on target hardware,
@@ -182,7 +188,7 @@ Typical usage includes:
 - Git 1.7.10+
 - Bash (Linux/macOS) or the bundled `Setup.bat` (Windows)
 - CMake 3.19+
-- STM32CubeIDE 1.4.0+
+- STM32CubeIDE 2.0.0+ (only for the STM32CubeIDE project)
 - Supported host OS: Windows, Linux, macOS
 
 ---
@@ -229,14 +235,13 @@ Project_root/
 │   │   ├── Platform.h            Top level .h file
 │   │   └── README.md             CMake component documentation
 │   │
-│   ├── STM32CubeIDE              STM32CubeIDE project *template* (source copied into the root STM32CubeIDE folder below)
 │   └── README.md                 Template documentation
 │
-├── STM32CubeIDE                  Generated STM32CubeIDE project folder (created from the template above)
-│   ├── .cproject                 STM32CubeIDE C project file
-│   ├── .project                  STM32CubeIDE project file
-│   ├── Debug                     Build output folder
-│   └── ...
+├── STM32CubeIDE                  Generated STM32CubeIDE project (Setup - Initialize STM32CubeIDE project)
+│   ├── .cproject                 Configurations <MCU>_Debug / <MCU>_Release / <MCU>_IntegrationTest (build folders Build/<configuration>)
+│   ├── .project                  STM32CubeIDE project file (linked folders of the project)
+│   ├── .settings                 Indexer and PATH of the configurations
+│   └── Launch                    ST-LINK debug configurations of the MCUs, Boards: of the connected boards
 │
 ├── ArtifactsConfig.txt           Artifacts configuration file
 ├── CMakeLists.txt                Project root CMake file

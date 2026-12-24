@@ -131,14 +131,22 @@ cmake -DTEST_INIT_MODULE_PATH=Bsp/Mcal -DTEST_INIT_MODULE_NAME=Gpio -DTEST_INIT_
 
 This option configures and builds the project (`Build_Handler/Build_Handler.cmake`). The script lists
 all MCUs of the project - configure presets of the project `CMakePresets.json` (project root) - and
-asks for the build type (`Debug` / `Release`). Preset `<MCU>_<BuildType>` is configured and built,
-the output is stored in `Build/<MCU>_<BuildType>`.
+asks for the build type (`Debug` / `Release` / `Integration test binaries`). Preset `<MCU>_<BuildType>` is
+configured and built, the output is stored in `Build/<MCU>_<BuildType>`.
+
+*Integration test binaries* builds the firmware of the integration tests of the MCU (`IT_<NAME>.elf`, `.hex`, `.map`
+of every test set) for an analysis, the tests are not executed: preset `<MCU>_IntegrationTest` with board = MCU
+(`IT_BOARD_<MCU>`), no boards file (no fixture of a detected board) and no coverage - no probe or IT agent is needed.
+After the configuration the script lists the test sets of the MCU and asks for one test set (target `IT_<NAME>`) or
+all test sets (0).
 
 Direct call (from `EmBi_Platform` folder):
 
 ```bash
 cmake -DFUNCTION_ID=MCU_LIST                          -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
 cmake -DFUNCTION_ID=BUILD -DMCU_ID=8 -DBUILD_TYPE=Release -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+cmake -DFUNCTION_ID=IT_BUILD_SET_LIST -DMCU_ID=8      -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+cmake -DFUNCTION_ID=BUILD -DMCU_ID=8 -DBUILD_TYPE=IntegrationTest -DTEST_ID=2 -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
 cmake -DFUNCTION_ID=BUILD -DBOARD=STM32H503xB -DBUILD_TYPE=Debug -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
 ```
 
@@ -240,8 +248,9 @@ When selected, the script will display a submenu with various initialization opt
 7: Artifacts (artifacts handler)
 8: STM32CubeIDE project initialization
 9: VSCode project initialization
+10: Detect connected boards (STM32CubeIDE debug configurations)
 =====================================
-Enter your selection (0-9):
+Enter your selection (0-10):
 ```
 
 The project structure (`ArtifactsConfig.txt`, `CMakeLists.txt`, `CMakePresets.json` and the `Application` layer) is
@@ -252,6 +261,69 @@ the BSP itself is composed. Already existing files are kept.
 projects (projects of the cores of a multi-core MCU, `FUNCTION_ID=PROJECT_LIST` of `Mw_ModuleHandler.cmake`): the
 middleware goes to `<project>/Middlewares` (`-DPROJECT_ID`), its submodule is registered in the repository of the
 platform root folder. A project root with one project is not asked.
+
+---
+
+### STM32CubeIDE project initialization
+
+Generates the STM32CubeIDE project of the project (`Prj_Handler/Prj_CubeIDE_Handler.cmake`) into `STM32CubeIDE/`.
+The BSP module has to be configured first (the MCUs are taken from the project presets). The script asks for the
+project name - the name of the STM32CubeIDE project, which is also the firmware name (`PROJECT_NAME` of the project
+`CMakeLists.txt`, firmware `<name>_<build type>.elf`, as the firmware name of the VSCode project initialization).
+
+```
+cmake -DFUNCTION_ID="INIT" [-DFIRMWARE_NAME=Fw] [-DCUBEIDE_PATH=<folder STM32CubeIDE>] -P Prj_CubeIDE_Handler.cmake
+cmake -DFUNCTION_ID="BOARDS" [-DCUBEIDE_PATH=<folder STM32CubeIDE>] -P Prj_CubeIDE_Handler.cmake
+```
+
+| File | Content |
+|---|---|
+| `.project` | Project `<firmware name>`, linked folders `Application`, `Bsp`, `Build`, `EmBi_Platform`, `Middlewares` |
+| `.cproject` | Configurations `<MCU>_Debug`, `<MCU>_Release` and `<MCU>_IntegrationTest` of all MCUs of the project presets (`<MCU>_IntegrationTest`: firmware of the integration tests of the MCU, `IT_<NAME>.elf` / `.hex` / `.map`, without execution - board = MCU, no boards file, no coverage) |
+| `.settings/language.settings.xml` | Indexer of every configuration - `compile_commands.json` of its build folder |
+| `.settings/org.eclipse.cdt.core.prefs` | PATH of every configuration starts with the folder of the CMake of Setup |
+| `Launch/<project> <MCU>_Debug.launch` | Debugging of the Debug firmware of every MCU (ST-LINK GDB server, stops in `AppMain`) |
+| `Launch/Boards/<name> Debug.launch` | Debugging of a connected board (Debug menu): launch group of `<name> Prepare` and `<name> Session`, `<name>` = `<project> <board name> (<host>)` |
+| `Launch/Boards/<name> Prepare.launch` | External tool: Debug build of the board (`Build/<MCU>_Debug_<board>`, its configuration of `ItBoards.json`), option bytes, GDB server of a board of an IT agent (`Prj_VSCode_ProbeRs.cmake DEBUG_SERVE`) |
+| `Launch/Boards/<name> Session.launch` | Debug session of the board: GDB server of the IT agent (GDB Hardware Debugging) or ST-LINK GDB server of a board of this machine |
+| `Launch/Boards/<name>.cmake` | The board of `Prepare`: target, MCU, host, probe, ports, probe-rs chip |
+
+- **Debugging of the connected boards** - the initialization and *Setup - Detect connected boards* (`FUNCTION_ID=BOARDS`)
+  detect the boards of this machine and of the IT agents of `ItHosts.json` (the detection of VS Code, `ItBoards.json`
+  is updated) and generate the debug configurations of every board of a single-core MCU of the project (those of an
+  earlier detection are removed); nothing is detected when a debug configuration starts - detect the boards again
+  after a change. `<name> Debug` starts `<name> Prepare` (its output in the console of STM32CubeIDE, `CLICOLOR_FORCE=1`
+  - the console shows the colors of the banners of the builds), then the session:
+  - **Board of an IT agent** - Prepare starts `embi-agent debug-server --server gdb` of the agent behind
+    `ssh -tt -L <port of this machine>:127.0.0.1:<port of the agent>` (probe lock and probe-rs of the agent, as
+    *EmBi: Debug on board* of VS Code); the session (GDB Hardware Debugging, gdb of the toolchain of STM32CubeIDE)
+    connects to `127.0.0.1:<port>` when Prepare prints `EmBi: GDB server listening on port`: `monitor reset halt`,
+    `load` of the firmware of the board, `monitor reset halt`, stop in `AppMain`. The end of the session stops the GDB
+    server and releases the probe. Agent tools without the GDB server (`servers` of `embi-agent version`) are
+    reported before the start - the pipeline ItAgentUpdate installs the current ones.
+  - **Board of this machine** - Prepare ends after the build and the option bytes; the session is the ST-LINK GDB
+    server of STM32CubeIDE with the serial number of the probe of the board (the probe lock is not taken).
+  - Not supported yet: boards of a multi-core MCU, projects of the cores.
+
+- **Build** - a configuration configures CMake by the project preset of the same name (`--preset <MCU>_<build type>`)
+  into `Build/<MCU>_<build type>`, the build folder of VS Code and of the Setup builds. STM32CubeIDE starts CMake
+  from the PATH of the configuration - the CMake of Setup is used, not the CMake bundled with STM32CubeIDE.
+- **MCU settings** - the MCU of STM32CubeIDE of a preset `<name>x<flash>` is the first MCU `<name>?<flash>*` of the
+  MCU database (`stm32targets.xml`) of the newest STM32CubeIDE installed in a default folder (`C:/ST`,
+  `C:/Program Files/ST`, `/opt/st`, `/Applications`) or in `CUBEIDE_PATH`. The database gives the CPU, the core and
+  the access port of the debugger (e.g. STM32H5 access port 1, the Cortex-M4 of STM32H755 access port 3).
+- **Projects of the cores of a multi-core MCU** - the initialization of the platform root folder initializes also the
+  STM32CubeIDE projects of the cores (`CM7/STM32CubeIDE`, `CM4/STM32CubeIDE`, missing projects of the cores are
+  created by `Prj_Handler.cmake CORE_PROJECTS`). The project of the first core downloads the Debug firmware of all
+  cores, the projects of the other cores attach to the running chip without a reset (shared ST-LINK, GDB port
+  61234 + 4 * index of the core). Import all projects with *File > Import > Existing Projects into Workspace* and
+  *Search for nested projects*; start the debugging of the first core first.
+- Generated files contain the mark *Generated by EmBi_Platform Setup (STM32CubeIDE project initialization)*. An
+  existing file without the mark (created by user or rewritten by STM32CubeIDE - e.g. `language.settings.xml` after
+  the first build) is kept as `<file>.bak`, debug configurations without the mark are kept.
+- The CMake configure builder of STM32CubeIDE writes to its console - it does not run in the headless build of
+  STM32CubeIDE (`stm32cubeidec -application org.eclipse.cdt.managedbuilder.core.headlessbuild`), the build
+  folder is configured by the Setup build or VS Code there.
 
 ---
 
@@ -285,6 +357,7 @@ execute `Build_Handler.cmake` - the same flow as the menu options *Build* and *T
 | `EmBi: Build` | Configuration and build of `<MCU>_<Debug/Release>` (default build task) |
 | `EmBi: Clean rebuild` | Configuration without CMake cache (`--fresh`), build `--clean-first` |
 | `EmBi: Build for board` | Build of a picked board (Debug / Release) in its build folder `Build/<MCU>_<type>_<board>` with its configuration (fixture, own defines) |
+| `EmBi: Build integration tests` | Configuration and build of `<MCU>_IntegrationTest` without execution - the firmware of all test sets or of the picked test set (target `IT_<NAME>`, the test set picker of *Integration tests*; a test set not registered for the MCU is an error) (`IT_<NAME>.elf`, `.hex`, `.map`) for an analysis; board = MCU (`IT_BOARD_<MCU>`), no boards file (no fixture of a detected board), no coverage; no probe or IT agent needed |
 | `EmBi: Flash` | Build of a picked board (its MCU and configuration, as *Build for board*), flashing by probe-rs and reset - a board of this machine under the probe lock, a board of an IT agent through its agent tools (`embi-agent flash`) |
 | `EmBi: Unit tests` | Build of `<MCU>_UnitTest`, execution of a test set (empty = all), summary (default test task) |
 | `EmBi: Integration tests` | Detection of boards (this machine and IT agents of `ItHosts.json`), build and execution on the picked physical board - local or on its IT agent - (or all connected boards), summary |

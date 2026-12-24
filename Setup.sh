@@ -91,8 +91,9 @@ initialization() {
     echo "7: Artifacts (artifacts handler)"
     echo "8: STM32CubeIDE project initialization"
     echo "9: VSCode project initialization"
+    echo "10: Detect connected boards (STM32CubeIDE debug configurations)"
     echo "====================================="
-    read -p "Enter your selection (0-9): " choice
+    read -p "Enter your selection (0-10): " choice
     case "$choice" in
         0) menu ;;
         1) run_bsp_config ;;
@@ -104,6 +105,7 @@ initialization() {
         7) artifacts_menu ;;
         8) run_init_cubeide ;;
         9) run_init_vscode ;;
+        10) run_detect_boards ;;
         *)
             echo "Incorrect selection. Try again."
             pause
@@ -112,10 +114,28 @@ initialization() {
     esac
 }
 
+run_detect_boards() {
+    clear
+    # Boards of this machine and of the IT agents of ItHosts.json - debug configurations of the STM32CubeIDE project
+    cmake -DFUNCTION_ID="BOARDS" -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
+    pause
+    initialization
+}
+
 run_init_cubeide() {
     clear
-    read -p "Enter project name (without spaces): " PROJECT_NAME
-    cmake -DPROJECT_NAME="$PROJECT_NAME" -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
+    # Configurations of the MCUs come from the Ral presets of the BSP module
+    if [ ! -f "../Bsp/Ral/RalPresets.json" ]; then
+        echo "BSP module is not initialized yet - run \"BSP module - Configuration\" first."
+        read -p "Return to the configuration menu (Y/n): " RETURN_ANSWER
+        if [ "$RETURN_ANSWER" != "n" ] && [ "$RETURN_ANSWER" != "N" ]; then
+            initialization
+            return
+        fi
+    fi
+    cmake -DFUNCTION_ID="FIRMWARE_NAME" -P CMake/HelperTools/Prj_Handler/Prj_VSCode_Handler.cmake
+    read -p "Enter project name - also the firmware name <name>_<build type>.elf (without spaces, empty = keep current): " FIRMWARE_NAME
+    cmake -DFUNCTION_ID="INIT" -DFIRMWARE_NAME="$FIRMWARE_NAME" -P CMake/HelperTools/Prj_Handler/Prj_CubeIDE_Handler.cmake
     pause
     initialization
 }
@@ -236,12 +256,23 @@ run_build() {
         menu
         return
     fi
-    read -p "Enter build type (1: Debug, 2: Release - default Debug): " BUILD_TYPE_ID
+    read -p "Enter build type (1: Debug, 2: Release, 3: Integration test binaries - default Debug): " BUILD_TYPE_ID
     BUILD_TYPE="Debug"
+    TEST_ID="0"
     if [ "$BUILD_TYPE_ID" = "2" ]; then
         BUILD_TYPE="Release"
+    elif [ "$BUILD_TYPE_ID" = "3" ]; then
+        # Firmware of the integration tests of the MCU without execution - the test sets are known after the configuration
+        BUILD_TYPE="IntegrationTest"
+        if ! cmake -DFUNCTION_ID="IT_BUILD_SET_LIST" -DMCU_ID="$MCU_ID" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake; then
+            pause
+            menu
+            return
+        fi
+        read -p "Enter test set ID (numerical, 0 = All test sets): " TEST_ID
+        TEST_ID="${TEST_ID:-0}"
     fi
-    cmake -DFUNCTION_ID="BUILD" -DMCU_ID="$MCU_ID" -DBUILD_TYPE="$BUILD_TYPE" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+    cmake -DFUNCTION_ID="BUILD" -DMCU_ID="$MCU_ID" -DBUILD_TYPE="$BUILD_TYPE" -DTEST_ID="$TEST_ID" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
     pause
     menu
 }
@@ -311,9 +342,19 @@ run_tests() {
     fi
     read -p "Enter test set ID (numerical, 0 = All test sets): " TEST_ID
     TEST_ID="${TEST_ID:-0}"
-    cmake -DFUNCTION_ID="TEST_RUN" -DTEST_TYPE="$TEST_TYPE" -DTARGET_ID="$TARGET_ID" -DTEST_ID="$TEST_ID" -DTEST_COVERAGE="$TEST_COVERAGE" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
-    pause
-    menu
+    while true; do
+        cmake -DFUNCTION_ID="TEST_RUN" -DTEST_TYPE="$TEST_TYPE" -DTARGET_ID="$TARGET_ID" -DTEST_ID="$TEST_ID" -DTEST_COVERAGE="$TEST_COVERAGE" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+        # The firmware is already built - next test sets of the same target run without the build
+        echo
+        read -p "Continue with testing (Y/n): " CONTINUE_ANSWER
+        if [ "$CONTINUE_ANSWER" = "n" ] || [ "$CONTINUE_ANSWER" = "N" ]; then
+            break
+        fi
+        cmake -DFUNCTION_ID="TEST_SET_LIST" -DTEST_TYPE="$TEST_TYPE" -DTARGET_ID="$TARGET_ID" -P CMake/HelperTools/Build_Handler/Build_Handler.cmake
+        read -p "Enter test set ID (numerical, 0 = All test sets): " TEST_ID
+        TEST_ID="${TEST_ID:-0}"
+    done
+    run_tests
 }
 
 run_tests_coverage() {

@@ -376,6 +376,15 @@ function(UnitTesting_Add_Test)
         message(FATAL_ERROR "UnitTesting_Add_Test: NAME and TEST_SOURCE are required.")
     endif()
 
+    # Absolute source paths are retained for coverage filtering of one test set.
+    set(UT_UUT_ABSOLUTE "")
+    foreach(UUT_SOURCE IN LISTS UT_UUT_SOURCES)
+        get_filename_component(UUT_SOURCE "${UUT_SOURCE}" ABSOLUTE)
+        list(APPEND UT_UUT_ABSOLUTE "${UUT_SOURCE}")
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY UNIT_TESTING_COVERAGE_TEST_NAMES ${UT_NAME})
+    set_property(GLOBAL PROPERTY UNIT_TESTING_COVERAGE_SOURCES_${UT_NAME} "${UT_UUT_ABSOLUTE}")
+
     get_filename_component(UT_TEST_SOURCE "${UT_TEST_SOURCE}" ABSOLUTE)
 
     set(TEST_TARGET     "UT_${UT_NAME}")
@@ -616,6 +625,27 @@ function(unitTesting_CoverageTarget)
     if(UNIT_TEST_COVERAGE_CTEST_REPORT)
         set(COVERAGE_CTEST_REPORT CTEST_REPORT)
     endif()
+
+    # Map every test set name to the sources declared by UUT_SOURCES. Coverage
+    # reports of a selected test set use this map instead of guessing from paths.
+    set(COVERAGE_SOURCE_MAP "${CMAKE_BINARY_DIR}/UnitTest_Coverage_SourceMap.cmake")
+    file(WRITE "${COVERAGE_SOURCE_MAP}" "# Generated unit-test coverage source map\n")
+
+    get_property(COVERAGE_TEST_NAMES GLOBAL PROPERTY UNIT_TESTING_COVERAGE_TEST_NAMES)
+    foreach(COVERAGE_TEST_NAME IN LISTS COVERAGE_TEST_NAMES)
+        get_property(COVERAGE_TEST_SOURCES GLOBAL PROPERTY UNIT_TESTING_COVERAGE_SOURCES_${COVERAGE_TEST_NAME})
+
+        set(COVERAGE_TEST_RELATIVE "")
+        foreach(COVERAGE_TEST_SOURCE IN LISTS COVERAGE_TEST_SOURCES)
+            file(RELATIVE_PATH COVERAGE_TEST_RELATIVE_SOURCE "${UNIT_TEST_COVERAGE_ROOT}" "${COVERAGE_TEST_SOURCE}")
+            string(REPLACE "\\" "/" COVERAGE_TEST_RELATIVE_SOURCE "${COVERAGE_TEST_RELATIVE_SOURCE}")
+            list(APPEND COVERAGE_TEST_RELATIVE "${COVERAGE_TEST_RELATIVE_SOURCE}")
+        endforeach()
+
+        string(MD5 COVERAGE_TEST_ID "${COVERAGE_TEST_NAME}")
+        file(APPEND "${COVERAGE_SOURCE_MAP}"
+             "set(UNIT_TEST_COVERAGE_SOURCES_${COVERAGE_TEST_ID} \"${COVERAGE_TEST_RELATIVE}\")\n")
+    endforeach()
 
     Coverage_Add_Targets(
         ${COVERAGE_CTEST_REPORT}
